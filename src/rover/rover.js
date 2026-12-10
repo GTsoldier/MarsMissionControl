@@ -207,18 +207,20 @@ export function createRover() {
 
 /** Place the rover on the terrain: average wheel heights for Y, fit pitch and roll to the ground. */
 export function placeRoverOnTerrain(rover, field, x, z, heading = 0) {
+  // Wheel geometry: measured from the loaded model if available, procedural rover's otherwise.
+  const { track = TRACK, front = WHEEL_Z[0], rear = WHEEL_Z[2] } = rover.userData.wheelBase ?? {};
   const c = Math.cos(heading), s = Math.sin(heading);
   const sample = (lx, lz) => field.heightAt(x + lx * c + lz * s, z - lx * s + lz * c);
-  const hf = (sample(-TRACK / 2, WHEEL_Z[0]) + sample(TRACK / 2, WHEEL_Z[0])) / 2;
-  const hr = (sample(-TRACK / 2, WHEEL_Z[2]) + sample(TRACK / 2, WHEEL_Z[2])) / 2;
-  const hl = (sample(-TRACK / 2, WHEEL_Z[0]) + sample(-TRACK / 2, WHEEL_Z[2])) / 2;
-  const hr2 = (sample(TRACK / 2, WHEEL_Z[0]) + sample(TRACK / 2, WHEEL_Z[2])) / 2;
+  const hf = (sample(-track / 2, front) + sample(track / 2, front)) / 2;
+  const hr = (sample(-track / 2, rear) + sample(track / 2, rear)) / 2;
+  const hl = (sample(-track / 2, front) + sample(-track / 2, rear)) / 2;
+  const hr2 = (sample(track / 2, front) + sample(track / 2, rear)) / 2;
   const y = (hf + hr) / 2;
   rover.position.set(x, y, z);
   rover.rotation.set(0, 0, 0);
   rover.rotation.order = 'YXZ';
   rover.rotation.y = heading;
-  rover.rotation.x = -Math.atan2(hf - hr, WHEEL_Z[0] - WHEEL_Z[2]);
-  rover.rotation.z = Math.atan2(hr2 - hl, TRACK);
+  rover.rotation.x = -Math.atan2(hf - hr, front - rear);
+  rover.rotation.z = Math.atan2(hr2 - hl, track);
   return rover;
 }

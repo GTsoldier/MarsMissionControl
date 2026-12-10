@@ -128,7 +128,10 @@ scene.add(createHeroRocks(field, [
 
 // NASA model if public/models/Perseverance.glb exists, procedural stand-in otherwise.
 // ?roverRot=<radians> fixes the model's forward axis if it faces the wrong way.
-const rover = await loadRover({ rotationY: Number(params.get('roverRot') ?? 0) });
+const rover = await loadRover({
+  rotationY: Number(params.get('roverRot') ?? 0),
+  headYaw: Number(params.get('headYaw') ?? 0),
+});
 console.info('rover', rover.userData.source);
 placeRoverOnTerrain(rover, field, crest.x, crest.z, 0.95);
 scene.add(rover);
@@ -138,8 +141,10 @@ sun.target.position.copy(rover.position);
 sun.position.copy(rover.position).addScaledVector(sunDir, 200);
 
 // Camera: positions are relative to the rover and to the local ground.
-const t = new THREE.Vector3(...shot.target).add(rover.position);
-const c = new THREE.Vector3(...shot.cam).add(rover.position);
+// Debug override: ?cam=x,y,z&look=x,y,z (metres, relative to the rover).
+const vec = (s, d) => (s ? s.split(',').map(Number) : d);
+const t = new THREE.Vector3(...vec(params.get('look'), shot.target)).add(rover.position);
+const c = new THREE.Vector3(...vec(params.get('cam'), shot.cam)).add(rover.position);
 c.y = Math.max(c.y, field.heightAt(c.x, c.z) + 0.6);
 camera.position.copy(c);
 camera.lookAt(t);

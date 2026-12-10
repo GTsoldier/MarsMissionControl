@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { color, mix, normalWorld, smoothstep, positionWorld, mx_noise_float, texture, uv } from 'three/tsl';
 import { createRover } from './rover.js';
 
@@ -35,22 +36,55 @@ function dustify(src) {
 }
 
 /**
+ * The NASA model ships with the Remote Sensing Mast folded on the deck (cruise configuration).
+ * Raise it: rotate the mast pole ('Cylinder') about its deck pivot so the pole axis (pivot -> 'top')
+ * points straight up, then yaw the head so Mastcam-Z looks along +Z. Real height with mast is ~2.2 m.
+ */
+function deployMast(model, headYaw = 0) {
+  const pole = model.getObjectByName('Cylinder');
+  const top = model.getObjectByName('top');
+  if (!pole || !top) return false;
+  model.updateMatrixWorld(true);
+  const base = pole.getWorldPosition(new THREE.Vector3());
+  const axis = top.getWorldPosition(new THREE.Vector3()).sub(base).normalize();
+  const lift = new THREE.Quaternion().setFromUnitVectors(axis, new THREE.Vector3(0, 1, 0));
+  const parentQ = pole.parent.getWorldQuaternion(new THREE.Quaternion());
+  const worldQ = lift.multiply(pole.getWorldQuaternion(new THREE.Quaternion()));
+  pole.quaternion.copy(parentQ.invert().multiply(worldQ));
+  pole.updateMatrixWorld(true);
+  if (headYaw) {
+    // Yaw the head about world up, around its own pivot (which now sits on the vertical pole axis).
+    const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), headYaw);
+    const pq = top.parent.getWorldQuaternion(new THREE.Quaternion());
+    const wq = yaw.multiply(top.getWorldQuaternion(new THREE.Quaternion()));
+    top.quaternion.copy(pq.invert().multiply(wq));
+  }
+  return true;
+}
+
+/**
  * Load the NASA Perseverance model from /models/Perseverance.glb (NASA/JPL-Caltech, nasa3d.arc.nasa.gov).
  * Falls back to the procedural rover if the file is missing.
  * Options: rotationY to fix the model's forward axis (game forward is +Z), dust to toggle dust.
  */
-export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 0, dust = true } = {}) {
+export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 0, dust = true, mast = true, headYaw = 0 } = {}) {
+  // The NASA GLB is Draco-compressed; the decoder is served locally from public/draco/.
+  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
+  const loader = new GLTFLoader().setDRACOLoader(draco);
   let gltf;
   try {
-    gltf = await new GLTFLoader().loadAsync(url);
+    gltf = await loader.loadAsync(url);
   } catch (err) {
-    console.info('NASA rover model not found, using procedural rover', err?.message ?? err);
+    console.warn('NASA rover model failed to load, using procedural rover:', err?.message ?? err);
     const fallback = createRover();
     fallback.userData.source = 'procedural';
     return fallback;
+  } finally {
+    draco.dispose();
   }
 
   const model = gltf.scene;
+  if (mast) deployMast(model, headYaw);
   model.rotation.y = rotationY;
   model.updateMatrixWorld(true);
 
@@ -83,6 +117,13 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   rover.name = 'rover';
   rover.add(model);
   rover.userData.source = 'nasa';
+  // Wheel contact geometry for terrain placement (all six wheels are one mesh in the NASA model).
+  const wheels = model.getObjectByName('Wheels_objs');
+  if (wheels) {
+    const wb = new THREE.Box3().setFromObject(wheels);
+    const r = (wb.max.y - wb.min.y) / 2;
+    rover.userData.wheelBase = { track: wb.max.x - wb.min.x - r, front: wb.max.z - r, rear: wb.min.z + r };
+  }
   rover.userData.meshCount = cache.size;
   return rover;
 }
