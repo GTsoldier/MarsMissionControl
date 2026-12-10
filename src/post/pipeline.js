@@ -1,0 +1,68 @@
+import * as THREE from 'three/webgpu';
+import {
+  pass, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, sample,
+  renderOutput, uniform, vec3, vec4, float, mix, dot, smoothstep, screenUV, length, clamp, Fn,
+} from 'three/tsl';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { film } from 'three/addons/tsl/display/FilmNode.js';
+import { smaa } from 'three/addons/tsl/display/SMAANode.js';
+
+/**
+ * Cinematic post chain, all in TSL on the WebGPU renderer:
+ * scene (+normals MRT) -> GTAO contact shadows -> bloom -> tone mapping (renderer) -> grading -> vignette -> grain -> SMAA.
+ */
+export function createPipeline(renderer, scene, camera, opts = {}) {
+  const pipeline = new THREE.RenderPipeline(renderer);
+  pipeline.outputColorTransform = false;
+
+  const scenePass = pass(scene, camera);
+  scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
+
+  const sceneColor = scenePass.getTextureNode('output');
+  const sceneDepth = scenePass.getTextureNode('depth');
+  const sceneNormalTex = scenePass.getTextureNode('normal');
+  const sceneNormal = sample((uv) => unpackRGBToNormal(sceneNormalTex.sample(uv)));
+
+  const params = {
+    aoStrength: uniform(opts.aoStrength ?? 0.75),
+    bloomStrength: opts.bloomStrength ?? 0.14,
+    saturation: uniform(opts.saturation ?? 1.06),
+    contrast: uniform(opts.contrast ?? 1.08),
+    lift: uniform(new THREE.Color(opts.lift ?? 0x0b0606)),
+    gain: uniform(new THREE.Color(opts.gain ?? 0xfff3e6)),
+    vignette: uniform(opts.vignette ?? 0.32),
+    grain: uniform(opts.grain ?? 0.035),
+  };
+
+  // Ground-truth AO, applied as a soft multiply so it reads as contact shadow, not dirt.
+  const aoPass = ao(sceneDepth, sceneNormal, camera);
+  aoPass.radius.value = opts.aoRadius ?? 0.6;
+  aoPass.resolutionScale = 0.5;
+  const aoValue = aoPass.getTextureNode().r;
+  const lit = sceneColor.rgb.mul(mix(float(1), aoValue, params.aoStrength));
+
+  const bloomPass = bloom(vec4(lit, 1), params.bloomStrength, 0.5, 0.95);
+  const hdr = vec4(lit.add(bloomPass.rgb), 1);
+
+  // Tone map + sRGB with the renderer settings, then grade in display space.
+  const display = renderOutput(hdr);
+
+  const graded = Fn(() => {
+    let c = display.rgb;
+    c = c.mul(params.gain).add(params.lift.mul(float(1).sub(c)));
+    c = c.sub(0.5).mul(params.contrast).add(0.5);
+    const luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(luma), c, params.saturation);
+    // Split tone: cool shadows, warm highlights.
+    c = c.add(mix(vec3(-0.012, -0.004, 0.018), vec3(0.018, 0.006, -0.014), smoothstep(0.15, 0.85, luma)));
+    const d = length(screenUV.sub(0.5).mul(vec3(1.0, 0.75, 0).xy));
+    c = c.mul(mix(float(1), smoothstep(0.85, 0.25, d), params.vignette));
+    return vec4(clamp(c, 0, 1), 1);
+  })();
+
+  const grained = film(graded, params.grain);
+  pipeline.outputNode = smaa(grained);
+
+  return { pipeline, params, aoPass };
+}

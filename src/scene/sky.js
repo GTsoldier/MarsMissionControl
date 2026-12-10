@@ -1,0 +1,77 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn, uniform, vec3, float, mix, smoothstep, pow, max, exp, clamp, positionLocal, normalize,
+} from 'three/tsl';
+
+/**
+ * Martian sky dome.
+ * Daytime: butterscotch sky, brighter dusty horizon, darker zenith (iron-oxide dust absorbs blue).
+ * Near sunset: the sky dims to salmon-brown while a blue-white aureole forms around the sun,
+ * because the fine dust forward-scatters blue light (as imaged by Pathfinder, Spirit, Curiosity).
+ */
+export function createMarsSky() {
+  const sunDirection = uniform(new THREE.Vector3(0, 1, 0));
+  const intensity = uniform(1.0);
+
+  const zenithDay = uniform(new THREE.Color(0x8e5f42));
+  const horizonDay = uniform(new THREE.Color(0xd9a77c));
+  const zenithDusk = uniform(new THREE.Color(0x2a1a17));
+  const horizonDusk = uniform(new THREE.Color(0x7b4f3b));
+  const aureoleColor = uniform(new THREE.Color(0x5d8fd6));
+
+  const skyColor = Fn(() => {
+    const dir = normalize(positionLocal);
+    const up = clamp(dir.y, -0.2, 1.0);
+    const sunElev = sunDirection.y;
+
+    // 0 at noon-ish, 1 at sunset.
+    const dusk = smoothstep(0.45, 0.02, sunElev);
+
+    const zenith = mix(zenithDay, zenithDusk, dusk);
+    const horizon = mix(horizonDay, horizonDusk, dusk);
+    const gradient = pow(max(up, 0.0), 0.45);
+    const base = mix(horizon, zenith, gradient);
+
+    const cosTheta = dir.dot(sunDirection);
+    const near = max(cosTheta, 0.0);
+
+    // Wide warm forward-scatter glow (day) and blue aureole (dusk).
+    const glow = pow(near, 6.0).mul(0.9);
+    const aureole = pow(near, 10.0).mul(1.3).add(pow(near, 50.0).mul(2.8)).add(pow(near, 3.0).mul(0.2)).mul(dusk);
+    const warmGlow = horizonDay.mul(glow).mul(float(1).sub(dusk.mul(0.92)));
+    const blueGlow = aureoleColor.mul(aureole);
+
+    // Horizon band brighter on the sun side.
+    const band = exp(up.abs().mul(-12.0)).mul(near.mul(0.5).add(0.2)).mul(0.3);
+    const horizonGlow = mix(horizonDay, aureoleColor, dusk.mul(near)).mul(band);
+
+    // Sun disc: smaller and paler than from Earth (Mars is 1.52 AU away).
+    const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0);
+
+    const below = smoothstep(0.0, -0.15, dir.y);
+    const color = base.add(warmGlow).add(blueGlow).add(horizonGlow).add(vec3(1.0, 0.98, 0.95).mul(disc));
+    return mix(color, horizonDusk.mul(0.5), below).mul(intensity);
+  });
+
+  const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
+  mat.colorNode = skyColor();
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), mat);
+  mesh.scale.setScalar(9000);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  mesh.name = 'sky';
+
+  return {
+    mesh,
+    sunDirection,
+    intensity,
+    colors: { zenithDay, horizonDay, zenithDusk, horizonDusk, aureoleColor },
+  };
+}
+
+/** Sun direction from elevation and azimuth in degrees (azimuth 0 = -Z, clockwise toward +X). */
+export function sunVector(elevationDeg, azimuthDeg) {
+  const e = THREE.MathUtils.degToRad(elevationDeg);
+  const a = THREE.MathUtils.degToRad(azimuthDeg);
+  return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
+}
