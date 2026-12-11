@@ -1,6 +1,6 @@
 // Tappa 0 — scena vetrina.
-// Procedural Jezero-like terrain (swap for the HiRISE DTM with ?dtm=1 once tools/prepare-dtm.py has run),
-// Martian sky, rocks, procedural rover, cinematic post. Shots: ?shot=hero | dusk | day | orbit.
+// Real Jezero terrain (HiRISE DTM from tools/prepare-dtm.py; ?dtm=0 or missing data -> procedural),
+// Martian sky, rocks, NASA rover model, cinematic post. Shots: ?shot=hero | dusk | day | orbit.
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createProceduralHeightfield, loadHeightfield } from './scene/heightfield.js';
@@ -10,6 +10,7 @@ import { createRocks, createHeroRocks } from './scene/rocks.js';
 import { placeRoverOnTerrain } from './rover/rover.js';
 import { loadRover } from './rover/loadRover.js';
 import { createPipeline } from './post/pipeline.js';
+import { createPerfProbe, benchmark } from './debug/perf.js';
 
 const params = new URLSearchParams(location.search);
 const shotName = params.get('shot') || 'hero';
@@ -44,12 +45,17 @@ const HERO_SPOT = {
 };
 
 
-const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: params.get('webgl') === '1' });
+// Debug switches: ?perf=1 frame/GPU timing, ?post=0 skip post-processing, ?shadows=0 no sun shadows,
+// ?size=WxH fixed render size (e.g. 1920x1080), ?save=<name> capture (implies 1920x1080).
+const perf = params.get('perf') === '1';
+const renderer = new THREE.WebGPURenderer({
+  antialias: false, forceWebGL: params.get('webgl') === '1', trackTimestamp: perf,
+});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = shot.exposure;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = params.get('shadows') !== '0';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 await renderer.init();
@@ -60,7 +66,8 @@ const camera = new THREE.PerspectiveCamera(shot.fov, window.innerWidth / window.
 
 // Terrain source.
 let field = createProceduralHeightfield();
-if (params.get('dtm') === '1') {
+// Real HiRISE terrain by default (falls back to procedural if public/data is missing); ?dtm=0 forces procedural.
+if (params.get('dtm') !== '0') {
   try {
     field = await loadHeightfield('/data');
   } catch (err) {
@@ -196,8 +203,9 @@ controls.maxDistance = 400;
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
 const { pipeline } = createPipeline(renderer, scene, camera, params.has('ao') ? { aoStrength: Number(params.get('ao')) } : {});
 
+const fixedSize = params.get('save') ? [1920, 1080] : params.get('size')?.split('x').map(Number);
 window.addEventListener('resize', () => {
-  if (params.get('save')) return; // fixed 1920x1080 capture size
+  if (fixedSize) return;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -207,27 +215,53 @@ window.addEventListener('resize', () => {
 // ?save=<name> (dev server only) renders at 1920x1080 and writes shots/<name>.png for review.
 const capture = params.get('capture') === '1';
 const saveName = params.get('save');
-if (saveName) {
+if (fixedSize) {
   renderer.setPixelRatio(1);
-  renderer.setSize(1920, 1080, false);
-  camera.aspect = 1920 / 1080;
+  renderer.setSize(fixedSize[0], fixedSize[1], false);
+  camera.aspect = fixedSize[0] / fixedSize[1];
   camera.updateProjectionMatrix();
 }
+const usePost = params.get('post') !== '0';
+const perfTick = perf ? createPerfProbe(renderer) : null;
+
+// One frame drawn outside setAnimationLoop (hidden tab, benchmark, capture). The node frame must advance as
+// Animation does, or frame-updated nodes (the post scene pass) are skipped.
+function drawFrame() {
+  renderer._nodes.nodeFrame.update();
+  renderer.info.frame = renderer._nodes.nodeFrame.frameId;
+  controls.update();
+  if (usePost) pipeline.render(); else renderer.render(scene, camera);
+}
+
+// Dev capture: draws a few frames (temporal effects settle) and reads the canvas in the same task as the last
+// render, before it is presented. Works in a hidden tab, where requestAnimationFrame does not run.
+async function saveShot(name) {
+  // Let async pipeline compilation finish: objects whose pipelines are not ready are skipped in a frame.
+  await renderer.compileAsync(scene, camera);
+  for (let i = 0; i < 12; i++) {
+    drawFrame();
+    await renderer.backend.device?.queue.onSubmittedWorkDone();
+  }
+  drawFrame();
+  const blob = await new Promise((resolve) => renderer.domElement.toBlob(resolve, 'image/png'));
+  await fetch(`/__shot?name=${encodeURIComponent(name)}`, { method: 'POST', body: blob });
+  window.__saved = name;
+  console.info('saved shot', name);
+}
+if (import.meta.env.DEV) window.__capture = saveShot;
+if (perf) window.__bench = (n) => benchmark(renderer, drawFrame, n);
+if (saveName) saveShot(saveName);
+
 let frames = 0;
 renderer.setAnimationLoop(() => {
   controls.update();
-  pipeline.render();
+  if (usePost) pipeline.render();
+  else renderer.render(scene, camera);
+  perfTick?.();
   frames++;
   if (frames === (capture ? 6 : 8)) window.__ready = true;
-  if (saveName && frames === 30) {
-    // Read the canvas in the same task as the render, before the frame is presented.
-    renderer.domElement.toBlob(async (blob) => {
-      await fetch(`/__shot?name=${encodeURIComponent(saveName)}`, { method: 'POST', body: blob });
-      window.__saved = saveName;
-      console.info('saved shot', saveName);
-    }, 'image/png');
-  }
 });
 
 const label = document.getElementById('label');
+document.getElementById('credit-terrain')?.toggleAttribute('hidden', field.source !== 'hirise');
 if (label) label.textContent = `Jezero · ${field.source === 'hirise' ? 'HiRISE DTM' : 'terreno provvisorio'} · ${shotName}`;

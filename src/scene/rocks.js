@@ -78,14 +78,21 @@ export function createRocks(field, { count = 4200, radius = 220, seed = 7, exclu
   const variants = 6;
   const mat = rockMaterial();
   const perVariant = Math.ceil(count / variants);
-  const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const s = new THREE.Vector3();
   const p = new THREE.Vector3();
   const e = new THREE.Euler();
 
+  // Size-based LOD: every variant has one shape (own seed) at three tessellations. Pebbles are the vast majority
+  // and only a few pixels big, so they get a coarse mesh and no shadow casting (GTAO still grounds them).
+  const LODS = [
+    { maxSize: 0.1, detail: 1, castShadow: false },
+    { maxSize: 0.35, detail: 3, castShadow: true },
+    { maxSize: Infinity, detail: null, castShadow: true }, // detail set per variant below
+  ];
   for (let k = 0; k < variants; k++) {
-    const mesh = new THREE.InstancedMesh(rockGeometry(rand, k < 2 ? 5 : 4), mat, perVariant);
+    const shapeSeed = Math.floor(rand() * 2 ** 31);
+    const buckets = LODS.map(() => []);
     let placed = 0;
     for (let i = 0; i < perVariant * 3 && placed < perVariant; i++) {
       const r = radius * Math.pow(rand(), 1.7);
@@ -99,14 +106,20 @@ export function createRocks(field, { count = 4200, radius = 220, seed = 7, exclu
       q.setFromEuler(e);
       s.setScalar(size);
       p.set(x, y, z);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(placed++, m);
+      buckets[LODS.findIndex((l) => size < l.maxSize)].push(new THREE.Matrix4().compose(p, q, s));
+      placed++;
     }
-    mesh.count = placed;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.instanceMatrix.needsUpdate = true;
-    group.add(mesh);
+    LODS.forEach((lod, li) => {
+      const list = buckets[li];
+      if (!list.length) return;
+      const detail = lod.detail ?? (k < 2 ? 5 : 4);
+      const mesh = new THREE.InstancedMesh(rockGeometry(mulberry32(shapeSeed), detail), mat, list.length);
+      list.forEach((mtx, j) => mesh.setMatrixAt(j, mtx));
+      mesh.castShadow = lod.castShadow;
+      mesh.receiveShadow = true;
+      mesh.instanceMatrix.needsUpdate = true;
+      group.add(mesh);
+    });
   }
   return group;
 }

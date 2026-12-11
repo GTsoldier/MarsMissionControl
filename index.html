@@ -7,11 +7,14 @@
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       canvas { display: block; }
-      #label { position: fixed; left: 16px; bottom: 14px; color: #f3d6b8; font: 12px/1.4 system-ui, sans-serif; opacity: .7; }
+      #label, #credits { position: fixed; bottom: 14px; color: #f3d6b8; font: 12px/1.4 system-ui, sans-serif; }
+      #label { left: 16px; opacity: .7; }
+      #credits { right: 16px; text-align: right; font-size: 11px; opacity: .55; pointer-events: none; }
     </style>
   </head>
   <body>
-    <div id="label">Jezero · placeholder terrain · tappa 0</div>
+    <div id="label">Jezero · caricamento…</div>
+    <div id="credits">Modello 3D del rover: NASA/JPL-Caltech<span id="credit-terrain"><br />Terreno: HiRISE, NASA/JPL/University of Arizona</span></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -15,7 +15,9 @@ Serve un browser con WebGPU (Chrome, Edge, Safari recenti); altrimenti si usa We
 
 ## Stato
 
-Tappa 0: scena vetrina in corso. Inquadrature: `?shot=hero`, `?shot=dusk`, `?shot=day`, `?shot=orbit`. Terreno reale: `?dtm=1` dopo `tools/prepare-dtm.py`.
+Tappa 0 (scena vetrina) completata: rover NASA sul bordo di un cratere di Jezero, terreno reale HiRISE, luce del tramonto.
+Inquadrature: `?shot=hero`, `?shot=dusk`, `?shot=day`, `?shot=orbit`. Terreno procedurale: `?dtm=0`.
+Screenshot: `docs/screenshots/tappa0-*.jpg`.
 
 Il piano completo è nel documento "Mars Mission Control — piano v1".
 
