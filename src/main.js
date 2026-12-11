@@ -35,6 +35,15 @@ const SHOTS = {
 };
 const shot = SHOTS[shotName] || SHOTS.hero;
 
+// Where to put the rover, per terrain. HiRISE crop (ESP_023524_1985, crater area A): south rim of the crater,
+// ~13 m above the floor centre. yaw (degrees, clockwise from above) turns every shot as a whole (camera, sun,
+// rover heading, hero rocks) around the rover so the compositions look across the crater.
+const HERO_SPOT = {
+  hirise: { x: 120, z: 108, radius: 25, yaw: -77 },
+  procedural: { x: 0, z: 0, radius: 30, yaw: 0 },
+};
+
+
 const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: params.get('webgl') === '1' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -61,7 +70,10 @@ if (params.get('dtm') === '1') {
 
 // Sky and sun.
 const sky = createMarsSky();
-const sunDir = sunVector(...shot.sun);
+const spot = HERO_SPOT[field.source] ?? HERO_SPOT.procedural;
+const yaw = THREE.MathUtils.degToRad(-spot.yaw); // three.js rotation.y is counter-clockwise from above
+const turn = (v) => v.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+const sunDir = sunVector(shot.sun[0], shot.sun[1] + spot.yaw);
 sky.sunDirection.value.copy(sunDir);
 scene.add(sky.mesh);
 
@@ -101,30 +113,47 @@ try {
   console.warn('Environment map skipped', err);
 }
 
-// Find a crest near the origin: high ground with a gentle slope, so the rover reads against the sky.
-function findCrest(f, radius = 30, step = 1.5) {
-  let best = { x: 0, z: 0, score: -Infinity };
-  for (let x = -radius; x <= radius; x += step) {
-    for (let z = -radius; z <= radius; z += step) {
+// Find a crest near the spot: high ground with a gentle slope, so the rover reads against the sky.
+function findCrest(f, { x: cx, z: cz, radius }, step = 1.5) {
+  let best = { x: cx, z: cz, score: -Infinity };
+  for (let x = cx - radius; x <= cx + radius; x += step) {
+    for (let z = cz - radius; z <= cz + radius; z += step) {
       const h = f.heightAt(x, z);
       const gx = f.heightAt(x + 1.5, z) - f.heightAt(x - 1.5, z);
       const gz = f.heightAt(x, z + 1.5) - f.heightAt(x, z - 1.5);
-      const score = h - Math.hypot(gx, gz) * 6 - Math.hypot(x, z) * 0.05;
+      const score = h - Math.hypot(gx, gz) * 6 - Math.hypot(x - cx, z - cz) * 0.05;
       if (score > best.score) best = { x, z, score };
     }
   }
   return best;
 }
-const crest = findCrest(field);
+const crest = findCrest(field, spot);
 
 // World.
-scene.add(createTerrain(field));
-scene.add(createHorizonRim());
+// HiRISE orthoimage drives terrain brightness on the real DTM (same crop as the heightmap).
+let ortho = null;
+if (field.source === 'hirise') {
+  try {
+    ortho = await new THREE.TextureLoader().loadAsync('/data/ortho.jpg');
+    ortho.flipY = false; // row 0 is north (-Z), matching heightmap rows
+    ortho.colorSpace = THREE.NoColorSpace; // used as data (brightness), not as a colour
+    ortho.anisotropy = 8;
+  } catch (err) {
+    console.warn('ortho.jpg not found, procedural terrain colours only', err);
+  }
+}
+scene.add(createTerrain(field, { center: [crest.x, crest.z], ortho }));
+const rim = createHorizonRim();
+rim.rotation.y = yaw; // keep the sun/horizon relationship of each shot
+scene.add(rim);
 scene.add(createRocks(field, { exclude: [[crest.x, crest.z, 3.2]], center: [crest.x, crest.z] }));
 scene.add(createHeroRocks(field, [
   [-3.2, 3.4, 0.42, 0.4], [-4.6, 5.8, 0.24, 1.2], [2.6, 3.9, 0.3, 2.2], [-1.4, 6.4, 0.16, 0.7],
   [4.8, -2.2, 0.7, 1.0], [-6.5, -3.5, 0.9, 2.8],
-].map(([x, z, sz, r]) => [x + crest.x, z + crest.z, sz, r])));
+].map(([x, z, sz, r]) => {
+  const v = turn(new THREE.Vector3(x, 0, z));
+  return [v.x + crest.x, v.z + crest.z, sz, r];
+})));
 
 // NASA model if public/models/Perseverance.glb exists, procedural stand-in otherwise.
 // ?roverRot=<radians> fixes the model's forward axis if it faces the wrong way.
@@ -133,7 +162,7 @@ const rover = await loadRover({
   headYaw: Number(params.get('headYaw') ?? 0),
 });
 console.info('rover', rover.userData.source);
-placeRoverOnTerrain(rover, field, crest.x, crest.z, 0.95);
+placeRoverOnTerrain(rover, field, crest.x, crest.z, 0.95 + yaw);
 scene.add(rover);
 
 // Shadow camera follows the rover so contact shadows stay crisp.
@@ -143,8 +172,8 @@ sun.position.copy(rover.position).addScaledVector(sunDir, 200);
 // Camera: positions are relative to the rover and to the local ground.
 // Debug override: ?cam=x,y,z&look=x,y,z (metres, relative to the rover).
 const vec = (s, d) => (s ? s.split(',').map(Number) : d);
-const t = new THREE.Vector3(...vec(params.get('look'), shot.target)).add(rover.position);
-const c = new THREE.Vector3(...vec(params.get('cam'), shot.cam)).add(rover.position);
+const t = turn(new THREE.Vector3(...vec(params.get('look'), shot.target))).add(rover.position);
+const c = turn(new THREE.Vector3(...vec(params.get('cam'), shot.cam))).add(rover.position);
 c.y = Math.max(c.y, field.heightAt(c.x, c.z) + 0.6);
 camera.position.copy(c);
 camera.lookAt(t);

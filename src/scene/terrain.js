@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, vec2, vec3, float, color, mix, smoothstep, clamp,
-  positionWorld, normalWorld, positionView, normalView, faceDirection,
+  positionWorld, normalWorld, positionView, normalView, faceDirection, texture,
   mx_fractal_noise_float, mx_noise_float,
 } from 'three/tsl';
 
@@ -20,18 +20,21 @@ const proceduralBump = Fn(([h]) => {
 });
 
 /**
- * Terrain mesh with a radially compressed grid: vertex density is highest under the rover
- * and falls off toward the horizon, so close-ups stay smooth without a huge vertex count.
+ * Terrain mesh with a radially compressed grid: vertex density is highest under the rover (center)
+ * and falls off toward the tile edges, so close-ups stay smooth without a huge vertex count.
+ * ortho: optional HiRISE orthoimage (grayscale, row 0 = -Z) covering the whole tile; it drives brightness.
  */
-export function createTerrain(field, { segments = 768, falloff = 2.4 } = {}) {
+export function createTerrain(field, { segments = 768, falloff = 2.4, center = [0, 0], ortho = null } = {}) {
   const half = field.size / 2;
+  const [cx, cz] = center;
   const geo = new THREE.PlaneGeometry(2, 2, segments, segments);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
+  // Each side of the center stretches to its own tile edge, so the grid still covers the whole tile.
+  const stretch = (t, c) => c + Math.sign(t) * Math.pow(Math.abs(t), falloff) * (t >= 0 ? half - c : half + c);
   for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i), v = pos.getZ(i);
-    const x = Math.sign(u) * Math.pow(Math.abs(u), falloff) * half;
-    const z = Math.sign(v) * Math.pow(Math.abs(v), falloff) * half;
+    const x = stretch(pos.getX(i), cx);
+    const z = stretch(pos.getZ(i), cz);
     pos.setXYZ(i, x, field.heightAt(x, z), z);
   }
   geo.computeVertexNormals();
@@ -55,6 +58,17 @@ export function createTerrain(field, { segments = 768, falloff = 2.4 } = {}) {
   let col = mix(dust, dustLight, smoothstep(0.35, 0.75, broad));
   col = mix(col, sandDark, smoothstep(0.55, 0.85, mid).mul(0.55));
   col = mix(col, bedrock, smoothstep(0.08, 0.32, slope.add(mid.sub(0.5).mul(0.12))));
+  if (ortho) {
+    // Real albedo from HiRISE: dark = basaltic sand and ripple troughs, bright = light-toned bedrock and dust.
+    // The ortho also carries the orbital sun's shading, so contrast is softened to avoid double shading.
+    const o = texture(ortho, p.xz.div(field.size).add(0.5)).r;
+    const ol = smoothstep(0.08, 0.92, o).mul(0.8).add(0.1);
+    let real = mix(sandDark, dust, smoothstep(0.1, 0.55, ol));
+    real = mix(real, dustLight, smoothstep(0.5, 0.95, ol));
+    real = mix(real, bedrock, smoothstep(0.12, 0.35, slope).mul(0.5));
+    // Keep a little procedural variation for close range, where the ortho (1 m/texel) is soft.
+    col = mix(real, col, 0.2);
+  }
   col = col.mul(fine.mul(0.16).add(0.92));
   mat.colorNode = col;
 
