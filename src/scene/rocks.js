@@ -1,6 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { color, mix, positionWorld, normalWorld, smoothstep, mx_fractal_noise_float } from 'three/tsl';
+import {
+  color, vec3, mix, positionWorld, positionLocal, normalWorld, smoothstep, mx_fractal_noise_float, mx_noise_float,
+} from 'three/tsl';
+import { proceduralBump } from './bump.js';
 
 function mulberry32(seed) {
   return () => {
@@ -11,37 +14,56 @@ function mulberry32(seed) {
   };
 }
 
-// Angular basalt-like rock: an icosphere pushed by layered noise and flattened at the base.
+// Fractured basalt: a convex polytope (intersection of random half-spaces) evaluated radially on a dense
+// icosphere, so faces are flat and edges sharp, then lightly chipped with noise. A flat cut at the base
+// sits in the ground. Dense geometry keeps smooth-normal blending confined to a thin, worn-looking edge.
 function rockGeometry(rand, detail = 3) {
-  // Icosahedron geometry is non-indexed: weld vertices first so normals come out smooth.
   const base = new THREE.IcosahedronGeometry(1, detail);
   base.deleteAttribute('normal');
   base.deleteAttribute('uv');
   const geo = mergeVertices(base);
   const pos = geo.attributes.position;
   const v = new THREE.Vector3();
-  const sx = 0.7 + rand() * 0.6, sy = 0.45 + rand() * 0.4, sz = 0.7 + rand() * 0.6;
-  const facets = Array.from({ length: 9 }, () => new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize());
+  const planes = [];
+  const nPlanes = 10 + Math.floor(rand() * 7);
+  for (let i = 0; i < nPlanes; i++) {
+    const n = new THREE.Vector3(rand() * 2 - 1, rand() * 1.6 - 0.5, rand() * 2 - 1).normalize();
+    planes.push([n, 0.62 + rand() * 0.38]);
+  }
+  planes.push([new THREE.Vector3(0, -1, 0), 0.3 + rand() * 0.15]); // buried base
+  const sx = 0.75 + rand() * 0.55, sy = 0.5 + rand() * 0.45, sz = 0.75 + rand() * 0.55;
   for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    let r = 1;
-    for (const f of facets) r -= Math.max(0, v.dot(f) - 0.45) * 1.05;
-    r += Math.sin(v.x * 7.1 + v.y * 3.3) * 0.05 + Math.sin(v.z * 11.7 - v.x * 5.1) * 0.03 + Math.sin(v.y * 23.0 + v.z * 17.0) * 0.012;
-    v.multiplyScalar(r * 1.3);
-    v.set(v.x * sx, Math.max(v.y * sy, -0.12), v.z * sz);
-    pos.setXYZ(i, v.x, v.y, v.z);
+    v.fromBufferAttribute(pos, i).normalize();
+    let r = 1.25;
+    for (const [n, d] of planes) {
+      const c = v.dot(n);
+      if (c > 1e-4) r = Math.min(r, d / c);
+    }
+    // Small chips and strata so faces are not perfectly planar.
+    r *= 1 + Math.sin(v.x * 9.3 + v.y * 4.1) * 0.018 + Math.sin(v.z * 15.7 - v.x * 7.9 + v.y * 3.0) * 0.012;
+    pos.setXYZ(i, v.x * r * sx, v.y * r * sy, v.z * r * sz);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
 function rockMaterial() {
-  const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.35 });
-  const n = mx_fractal_noise_float(positionWorld.mul(4.0), 3, 2.0, 0.5).mul(0.5).add(0.5);
-  const basalt = mix(color(0x3d302a), color(0x6e5a4e), n);
-  // Dust settles on upward faces.
-  const dusty = smoothstep(0.35, 0.95, normalWorld.y).mul(0.55);
+  const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.82, metalness: 0, specularIntensity: 0.3 });
+  // Local position: the pattern sticks to each instance and scales with it (pitting, layering).
+  const q = positionLocal;
+  const n = mx_fractal_noise_float(positionWorld.mul(3.0), 3, 2.0, 0.5).mul(0.5).add(0.5);
+  const grain = mx_noise_float(q.mul(18.0)).mul(0.5).add(0.5);
+  // Dark vesicular basalt to grey-brown, with lighter weathered patches.
+  let basalt = mix(color(0x2f2622), color(0x5f4f45), n);
+  basalt = mix(basalt, color(0x7a6656), smoothstep(0.62, 0.9, grain).mul(0.35));
+  // Dust settles on upward faces and in a thin rim at the ground line.
+  const dusty = smoothstep(0.3, 0.9, normalWorld.y).mul(0.6);
   mat.colorNode = mix(basalt, color(0xa96a44), dusty);
+  // Bump in world metres (proceduralBump expects world units): ~1 cm pitting plus fine horizontal strata.
+  const w = positionWorld;
+  const h = mx_fractal_noise_float(w.mul(7.0), 3, 2.1, 0.5).mul(0.008)
+    .add(mx_noise_float(w.mul(vec3(3.0, 60.0, 3.0))).mul(0.0015));
+  mat.normalNode = proceduralBump(h);
   return mat;
 }
 

@@ -1,23 +1,9 @@
 import * as THREE from 'three/webgpu';
+import { proceduralBump } from './bump.js';
 import {
-  Fn, vec2, vec3, float, color, mix, smoothstep, clamp,
-  positionWorld, normalWorld, positionView, normalView, faceDirection, texture,
+  vec3, float, color, mix, smoothstep, positionWorld, normalWorld, positionView, texture,
   mx_fractal_noise_float, mx_noise_float,
 } from 'three/tsl';
-
-// Procedural bump for heights that are not textures (Mikkelsen surface-gradient bump, unnormalised sigma
-// so the height keeps world units at every distance).
-const proceduralBump = Fn(([h]) => {
-  const dHdxy = vec2(h.dFdx(), h.dFdy());
-  const sigmaX = positionView.dFdx();
-  const sigmaY = positionView.dFdy();
-  const n = normalView;
-  const r1 = sigmaY.cross(n);
-  const r2 = n.cross(sigmaX);
-  const det = sigmaX.dot(r1).mul(faceDirection);
-  const grad = det.sign().mul(dHdxy.x.mul(r1).add(dHdxy.y.mul(r2)));
-  return det.abs().mul(n).sub(grad).normalize();
-});
 
 /**
  * Terrain mesh with a radially compressed grid: vertex density is highest under the rover (center)
@@ -62,12 +48,12 @@ export function createTerrain(field, { segments = 768, falloff = 2.4, center = [
     // Real albedo from HiRISE: dark = basaltic sand and ripple troughs, bright = light-toned bedrock and dust.
     // The ortho also carries the orbital sun's shading, so contrast is softened to avoid double shading.
     const o = texture(ortho, p.xz.div(field.size).add(0.5)).r;
-    const ol = smoothstep(0.08, 0.92, o).mul(0.8).add(0.1);
+    const ol = smoothstep(0.05, 0.95, o).mul(0.9).add(0.05);
     let real = mix(sandDark, dust, smoothstep(0.1, 0.55, ol));
     real = mix(real, dustLight, smoothstep(0.5, 0.95, ol));
     real = mix(real, bedrock, smoothstep(0.12, 0.35, slope).mul(0.5));
     // Keep a little procedural variation for close range, where the ortho (1 m/texel) is soft.
-    col = mix(real, col, 0.2);
+    col = mix(real, col, 0.15);
   }
   col = col.mul(fine.mul(0.16).add(0.92));
   mat.colorNode = col;
@@ -92,8 +78,8 @@ export function createTerrain(field, { segments = 768, falloff = 2.4, center = [
 /**
  * Far ring of low hills standing in for the Jezero crater rim, so the horizon has layered depth.
  */
-export function createHorizonRim({ inner = 1600, outer = 5200, segments = 256 } = {}) {
-  const geo = new THREE.RingGeometry(inner, outer, segments, 12);
+export function createHorizonRim({ inner = 1600, outer = 5200, segments = 1024 } = {}) {
+  const geo = new THREE.RingGeometry(inner, outer, segments, 24);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -103,7 +89,8 @@ export function createHorizonRim({ inner = 1600, outer = 5200, segments = 256 } 
     const t = (r - inner) / (outer - inner);
     const profile = Math.sin(Math.min(1, t * 1.4) * Math.PI) * (1 - t * 0.3);
     const n = 0.55 + 0.45 * Math.sin(a * 7.0 + Math.sin(a * 3.1) * 2.0) * Math.sin(a * 13.0 + 1.7);
-    const jag = Math.abs(Math.sin(a * 41.0 + t * 9.0)) * 0.12 + Math.abs(Math.sin(a * 97.0 - t * 17.0)) * 0.06;
+    // Low-frequency jag only: higher frequencies alias on the ring grid into spiky vertices that show as dark specks.
+    const jag = Math.abs(Math.sin(a * 41.0 + t * 9.0)) * 0.12;
     pos.setY(i, profile * (80 + 150 * n) * (1 + jag) - 30);
   }
   geo.computeVertexNormals();

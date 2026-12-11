@@ -106,6 +106,14 @@ scene.add(hemi);
 try {
   const skyScene = new THREE.Scene();
   skyScene.add(sky.mesh.clone());
+  // Lit regolith below the horizon: without it, metal reflects a near-black lower hemisphere.
+  const groundGlow = new THREE.Color(0x9a6748).multiplyScalar(0.12 + 0.55 * Math.max(sunDir.y, 0));
+  const envGround = new THREE.Mesh(
+    new THREE.CircleGeometry(8000, 64).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicNodeMaterial({ color: groundGlow, fog: false }),
+  );
+  envGround.position.y = -2;
+  skyScene.add(envGround);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(skyScene, 0, 1, 20000).texture;
   scene.environmentIntensity = 0.35;
@@ -185,22 +193,40 @@ controls.maxPolarAngle = Math.PI * 0.495;
 controls.minDistance = 2;
 controls.maxDistance = 400;
 
-const { pipeline } = createPipeline(renderer, scene, camera);
+// ?ao=<0..1> overrides the contact-shadow strength (debug).
+const { pipeline } = createPipeline(renderer, scene, camera, params.has('ao') ? { aoStrength: Number(params.get('ao')) } : {});
 
 window.addEventListener('resize', () => {
+  if (params.get('save')) return; // fixed 1920x1080 capture size
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // ?capture=1 renders a few frames then stops, so headless screenshots don't fight the render loop.
+// ?save=<name> (dev server only) renders at 1920x1080 and writes shots/<name>.png for review.
 const capture = params.get('capture') === '1';
+const saveName = params.get('save');
+if (saveName) {
+  renderer.setPixelRatio(1);
+  renderer.setSize(1920, 1080, false);
+  camera.aspect = 1920 / 1080;
+  camera.updateProjectionMatrix();
+}
 let frames = 0;
 renderer.setAnimationLoop(() => {
   controls.update();
   pipeline.render();
   frames++;
   if (frames === (capture ? 6 : 8)) window.__ready = true;
+  if (saveName && frames === 30) {
+    // Read the canvas in the same task as the render, before the frame is presented.
+    renderer.domElement.toBlob(async (blob) => {
+      await fetch(`/__shot?name=${encodeURIComponent(saveName)}`, { method: 'POST', body: blob });
+      window.__saved = saveName;
+      console.info('saved shot', saveName);
+    }, 'image/png');
+  }
 });
 
 const label = document.getElementById('label');

@@ -40,7 +40,12 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   aoPass.radius.value = opts.aoRadius ?? 0.6;
   aoPass.resolutionScale = 0.5;
   const aoValue = aoPass.getTextureNode().r;
-  const lit = sceneColor.rgb.mul(mix(float(1), aoValue, params.aoStrength));
+  // Fade AO out with distance: it is a contact effect, and on far terrain (km away) depth precision
+  // turns it into a dotted grid pattern.
+  // getViewZNode uses the scene camera's near/far (cameraNear/cameraFar here would be the post quad's).
+  const viewDist = scenePass.getViewZNode().negate();
+  const aoFade = smoothstep(400.0, 150.0, viewDist);
+  const lit = sceneColor.rgb.mul(mix(float(1), aoValue, params.aoStrength.mul(aoFade)));
 
   const bloomPass = bloom(vec4(lit, 1), params.bloomStrength, 0.5, 0.95);
   const hdr = vec4(lit.add(bloomPass.rgb), 1);

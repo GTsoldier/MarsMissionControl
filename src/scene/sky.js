@@ -16,8 +16,8 @@ export function createMarsSky() {
   const zenithDay = uniform(new THREE.Color(0x8e5f42));
   const horizonDay = uniform(new THREE.Color(0xd9a77c));
   const zenithDusk = uniform(new THREE.Color(0x2a1a17));
-  const horizonDusk = uniform(new THREE.Color(0x7b4f3b));
-  const aureoleColor = uniform(new THREE.Color(0x5d8fd6));
+  const horizonDusk = uniform(new THREE.Color(0x86563c));
+  const aureoleColor = uniform(new THREE.Color(0x3a78d4));
 
   const skyColor = Fn(() => {
     const dir = normalize(positionLocal);
@@ -37,13 +37,15 @@ export function createMarsSky() {
 
     // Wide warm forward-scatter glow (day) and blue aureole (dusk).
     const glow = pow(near, 6.0).mul(0.9);
-    const aureole = pow(near, 10.0).mul(1.3).add(pow(near, 50.0).mul(2.8)).add(pow(near, 3.0).mul(0.2)).mul(dusk);
+    // Concentrated, saturated blue: about 15-20 degrees across, not spread over the whole sky (which turns it grey
+    // once mixed with the brown dusk sky). Kept below the tone mapper's shoulder so AgX does not bleach it to white.
+    const aureole = pow(near, 18.0).mul(0.75).add(pow(near, 120.0).mul(1.1)).add(pow(near, 6.0).mul(0.08)).mul(dusk);
     const warmGlow = horizonDay.mul(glow).mul(float(1).sub(dusk.mul(0.92)));
     const blueGlow = aureoleColor.mul(aureole);
 
     // Horizon band brighter on the sun side.
     const band = exp(up.abs().mul(-12.0)).mul(near.mul(0.5).add(0.2)).mul(0.3);
-    const horizonGlow = mix(horizonDay, aureoleColor, dusk.mul(near)).mul(band);
+    const horizonGlow = mix(horizonDay, aureoleColor, dusk.mul(pow(near, 6.0))).mul(band);
 
     // Sun disc: smaller and paler than from Earth (Mars is 1.52 AU away).
     const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0);
