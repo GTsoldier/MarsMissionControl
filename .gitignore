@@ -3,3 +3,4 @@ dist/
 data-raw/*
 !data-raw/LEGGIMI.md
 .DS_Store
+tools/.venv/
