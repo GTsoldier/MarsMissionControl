@@ -16,17 +16,18 @@ export const countdown = (seconds) => {
 };
 
 export const MODES = {
-  blind: { name: 'Cieca', hint: 'Veloce. Non guarda dove va: non si ferma davanti a nulla e sulla sabbia arriva corta.' },
-  visual: { name: 'Visiva', hint: 'Metà velocità. Le camere correggono lo slittamento e fermano il rover se il pendio è troppo ripido.' },
-  auto: { name: 'Autonoma', hint: 'La più lenta. Aggira da sola rocce e pendii, ma può deviare dal piano o fermarsi.' },
+  blind: { name: 'Cieca', hint: 'Veloce. Non guarda dove va: urta le rocce e rovina le ruote, e sulla sabbia arriva corta.' },
+  visual: { name: 'Visiva', hint: 'Metà velocità. Corregge lo slittamento e si ferma davanti a rocce alte e pendii troppo ripidi.' },
+  auto: { name: 'Autonoma', hint: 'La più lenta. Segue la mappa dei rischi e aggira da sola ciò che incontra, ma può fermarsi.' },
 };
 
-export const PHOTO_NAMES = { navcam: 'Foto Navcam', panorama: 'Panorama' };
+export const PHOTO_NAMES = { navcam: 'Foto Navcam', panorama: 'Panorama', hazcam: 'Hazcam' };
 /** Why a command did nothing. */
 export const NOTES = { memory: 'memoria piena, foto persa', nopass: 'nessun passaggio rimasto', partial: 'invio parziale' };
 
 /** What stopped the rover, and what to do about it. */
 export const FAILURES = {
+  rock: { title: 'Fermo davanti a una roccia alta', advice: 'Le camere l’hanno vista in tempo e il rover sta bene. Fotografa e segui il percorso sicuro.' },
   tilt: { title: 'Fermo per sicurezza: pendio troppo ripido', advice: 'Il rover sta bene. Aggira il pendio con un waypoint a lato.' },
   slip: { title: 'Fermo per sicurezza: le ruote slittano', advice: 'La sabbia scura è soffice. Torna indietro e passa sul terreno più chiaro.' },
   stuck: { title: 'Insabbiato', advice: 'Le ruote girano a vuoto. Metti un waypoint pochi metri dietro il rover: di solito esce in retromarcia.' },
@@ -37,6 +38,7 @@ export const FAILURES = {
   rolled: { title: 'Rover ribaltato', advice: 'Da Terra non si può raddrizzare. Oltre 30° di pendenza laterale si rovescia.' },
 };
 export const FORECAST_PROBLEMS = {
+  rock: 'Roccia alta sulla strada: si fermerà lì davanti',
   tilt: 'Pendio troppo ripido: si fermerà per sicurezza', slip: 'Sabbia soffice: si fermerà per sicurezza', stuck: 'Rischia di insabbiarsi',
   time: 'Non finisce prima delle 17', power: 'Batteria scarica prima della fine', blocked: 'Nessun passaggio trovato', rolled: 'Rischia di ribaltarsi',
 };

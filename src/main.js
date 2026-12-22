@@ -8,6 +8,7 @@ import { createGroundTextures } from './scene/groundTextures.js';
 import { createGroundNodes } from './scene/groundNodes.js';
 import { createTerrain } from './scene/terrain.js';
 import { createMarsSky, sunVector } from './scene/sky.js';
+import { createHazardOverlay } from './scene/hazardOverlay.js';
 import { createLighting } from './scene/lighting.js';
 import { computeSunPath } from './scene/sunPath.js';
 import { createRocks } from './scene/rocks.js';
@@ -17,9 +18,11 @@ import { loadRover, updateRover } from './rover/loadRover.js';
 import { RoverSim, initPhysics } from './sim/roverSim.js';
 import { sunAt } from './sim/sol.js';
 import { SimClock } from './sim/clock.js';
+import { createPilot, createRouter } from './sim/route.js';
+import { createRoverCameras } from './vision/roverCameras.js';
 import { Knowledge } from './sim/knowledge.js';
 import { createForecaster } from './sim/forecast.js';
-import { Mission, pickGoal } from './game/mission.js';
+import { Mission, searchGoal } from './game/mission.js';
 import { Session } from './game/session.js';
 import { createPlanOverlay } from './scene/planOverlay.js';
 import { pickGround } from './core/pickGround.js';
@@ -77,7 +80,8 @@ if (params.get('dtm') !== '0') {
 field ??= createProceduralField();
 // In the game the sun moves; ?shot= (and ?save=) keep the light of that shot.
 const fixedSun = params.has('shot') || !!saveName;
-const sunPathReady = fixedSun ? null : computeSunPath([field.layers.region, field.layers.base]);
+const sunPathReady = fixedSun ? null : computeSunPath([field.layers.region, field.layers.base])
+  .catch((err) => { console.warn('no moving relief shadows', err); return null; });
 const textures = { ...createGroundTextures(field), ortho, regionOrtho };
 const ground = createGroundNodes(field, textures);
 
@@ -93,7 +97,8 @@ const lighting = createLighting(renderer, scene, {
   sky, field, ground, sunDir, elevation: shot.sun[0], haze: shot.haze, sunPath: await sunPathReady,
 });
 
-const terrain = createTerrain(field, ground, textures, { quality: Number(params.get('quality') ?? 170) });
+const knowledge = new Knowledge(field), hazards = createHazardOverlay(knowledge);
+const terrain = createTerrain(field, ground, textures, { quality: Number(params.get('quality') ?? 170), paint: hazards.paint });
 scene.add(terrain);
 
 const rocks = createRocks(field, {
@@ -104,6 +109,7 @@ const rocks = createRocks(field, {
   }),
 });
 scene.add(rocks);
+knowledge.rocks = rocks;
 
 // NASA model if public/models/Perseverance.glb exists, procedural stand-in otherwise.
 // ?roverRot=<radians> fixes the model's forward axis if it faces the wrong way.
@@ -134,9 +140,15 @@ if (!fixedSize) { // the briefing covers the left of the screen: frame the rover
 }
 
 // The game: what is known of the ground, the forecast, the mission and the sol cycle.
-const knowledge = new Knowledge(field.size), clock = new SimClock();
-const forecaster = createForecaster({ field, rocks, knowledge, geometry: sim.geo });
-const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, findGoal: (from, visited, stage) => pickGoal(field, rocks, from, visited, stage) });
+const clock = new SimClock(), route = createRouter({ field, rocks, knowledge });
+const forecaster = createForecaster({ field, rocks, knowledge, geometry: sim.geo, route });
+// Two other points of view, only to choose the destinations: what the orbital map shows, and what is really there.
+const viewOf = (known) => {
+  const view = createRouter({ field, rocks, knowledge: known });
+  return { route: view, forecaster: createForecaster({ field, rocks, knowledge: known, geometry: sim.geo, route: view }), reveal: (x, z, r) => { known.clear(); known.reveal(x, z, r); } };
+};
+const world = { field, rocks, orbit: viewOf(new Knowledge(field, rocks)), truth: viewOf(new Knowledge(field, rocks)) };
+const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, route, pilot: () => createPilot({ field, rocks, knowledge }), findGoal: (from, visited, stage) => searchGoal(world, from, visited, stage) });
 const session = new Session({ mission, sim, clock, explorer, field });
 const overlay = createPlanOverlay({ field, rover, mission, camera, dom: renderer.domElement });
 scene.add(overlay.group);
@@ -161,6 +173,16 @@ function moveSun(hour) {
   lighting.setSun(sunDir.copy(sun), elevation, hour % 24);
   tracks.userData.setSun(sunDir);
 }
+// The rover's own cameras. The first look around was taken the afternoon after the landing.
+const cameras = createRoverCameras({
+  renderer, scene, rover, sim, field, rocks, terrain, lighting, hide: [overlay.group, dust], beforeShot: hazards.hide, exposure: () => exposure, pose: () => updateRover(rover, sim),
+});
+if (!fixedSize) {
+  mission.cameras = cameras;
+  moveSun(15.5);
+  mission.lookAround();
+  cameras.tick(Infinity);
+}
 function advance(dt) {
   session.update(dt);
   tracks.userData.update();
@@ -168,7 +190,9 @@ function advance(dt) {
   updateRover(rover, sim);
   explorer.update(dt);
   overlay.update(dt, session.overlay);
+  hazards.update(dt, session.overlay && session.hazards && mission.phase === 'plan');
   moveSun(mission.hour);
+  cameras.tick();
 }
 
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
@@ -224,7 +248,7 @@ async function saveShot(name) {
 
 if (import.meta.env.DEV) {
   window.__capture = saveShot;
-  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, clock, forecaster, knowledge };
+  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, clock, forecaster, knowledge, cameras, hazards, route, world };
 }
 if (perf) {
   window.__bench = (n) => benchmark(renderer, drawFrame, n);

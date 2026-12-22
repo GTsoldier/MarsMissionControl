@@ -8,7 +8,7 @@ const TONES = ['', 'warn', 'bad'];
 const HINTS = {
   wait: 'Il rover dorme: ricarica le batterie, e intanto l’aria si scalda.',
   turn: 'Sulla sabbia scava: usalo dove il terreno è chiaro.',
-  photo: ({ kind }) => `${PHOTOS[kind].size} Mbit. Una volta trasmessa, rende noto il terreno per ${PHOTOS[kind].reveals} m intorno.`,
+  photo: ({ kind }) => `${PHOTOS[kind].size} Mbit. Una volta trasmessa, mostra rischi e rocce fino a ${PHOTOS[kind].reach} m, dove arriva lo sguardo.`,
   relay: 'Aspetta il prossimo orbiter dormendo, poi invia le foto a Terra.',
 };
 
@@ -44,9 +44,10 @@ function clampTurn(angle, step) {
   return Math.abs(a) < 0.02 ? (Math.sign(step) * Math.PI) / 12 : a;
 }
 
-function ModePicker({ mission }) {
+function ModePicker({ mission, session }) {
   const selected = mission.commands.find((c) => c.id === mission.selected && c.type === 'drive');
   const mode = selected?.mode ?? mission.driveMode;
+  const { suggestion: way } = mission;
   const choose = (m) => {
     if (selected) mission.change(selected.id, { mode: m });
     else { mission.driveMode = m; mission.emit(); }
@@ -60,17 +61,24 @@ function ModePicker({ mission }) {
         ))}
       </div>
       <span className="hint">{MODES[mode].hint}</span>
+      <span className="gap" />
+      <button className={session.hazards ? 'on' : ''} onClick={() => session.toggleHazards()} title="Dalle foto del rover: ambra attenzione, rosso evita">
+        Rischi<i className="key care" /><i className="key avoid" /><kbd>M</kbd>
+      </button>
+      <button disabled={!way || mission.full} onClick={() => mission.followSuggestion()} title="Il percorso punteggiato sul terreno: evita i rischi noti">
+        Percorso sicuro{way ? ` · ${meters(way.length)}` : ''}
+      </button>
     </div>
   );
 }
 
-export function Timeline({ mission }) {
+export function Timeline({ mission, session }) {
   const { commands, forecast, phase, sequencer } = mission, planning = phase === 'plan';
   const selected = commands.findIndex((c) => c.id === mission.selected);
   const add = (command) => mission.add(command);
   return (
     <section className="timeline panel">
-      {planning && <ModePicker mission={mission} />}
+      {planning && <ModePicker mission={mission} session={session} />}
       <div className="track">
         {!commands.length && <p className="empty">Il piano è vuoto. Clicca sul terreno per dire al rover dove andare.</p>}
         {commands.map((c, i) => {
@@ -109,6 +117,8 @@ export function Forecast({ mission }) {
   if (!commands.length) return null;
   const left = Math.hypot(goal.x - f.end.x, goal.z - f.end.z), unsafe = f.dusk < SAFE_LEVEL;
   const heat = f.results.reduce((n, r) => n + r.heat, 0), aboard = stored(f), photos = f.memory.length;
+  const drive = commands.findLastIndex((c) => c.type === 'drive');
+  const blind = drive >= 0 && left >= 6 && !commands.slice(drive).some((c) => c.type === 'photo');
   const rows = [
     ['Percorso', meters(f.travelled)],
     ['Fine dei comandi', clockText(f.finish)],
@@ -116,6 +126,7 @@ export function Forecast({ mission }) {
     ['Batteria a fine sol', `${num(f.dusk * 100)} %`, unsafe ? 'bad' : f.dusk < SAFE_LEVEL + 0.1 ? 'warn' : ''],
     ['Pendenza massima', degrees((f.maxTilt * Math.PI) / 180), f.maxTilt > 27 ? 'bad' : f.maxTilt > 18 ? 'warn' : ''],
     ['Slittamento massimo', `${num(f.maxSlip * 100)} %`, f.maxSlip > 0.8 ? 'bad' : f.maxSlip > 0.4 ? 'warn' : ''],
+    f.wear > 0.005 && ['Usura delle ruote', `${num(f.wear * 100)} %`, f.wear > 0.3 ? 'bad' : f.wear > 0.1 ? 'warn' : ''],
     ['Terreno mai visto', `${num(f.unknown * 100)} %`, f.unknown > 0.5 ? 'warn' : ''],
     photos > 0 && ['Foto non inviate', `${num(aboard)} / ${MEMORY} Mbit`, aboard > 0 ? 'warn' : ''],
   ].filter(Boolean);
@@ -124,12 +135,14 @@ export function Forecast({ mission }) {
       <h2>Previsione</h2>
       {f.problem ? <p className="verdict bad">{f.problem.index + 1}. {FORECAST_PROBLEMS[f.problem.reason]}</p>
         : unsafe ? <p className="verdict bad">Batteria troppo bassa a fine sol: safe mode, perdi il sol dopo</p>
-          : f.rock ? <p className="verdict warn">{f.rock.index + 1}. Passa sopra una roccia alta: aggirala o usa la guida autonoma</p>
+          : f.rock ? <p className="verdict warn">{f.rock.index + 1}. Passa vicino a una roccia alta: aggirala o segui il percorso sicuro</p>
+            : left < 6 && f.unknown > 0.2 ? <p className="verdict warn">Arriva, se il terreno mai visto ({num(f.unknown * 100)} %) non nasconde nulla</p>
             : left < 6 ? <p className="verdict good">Arriva all’obiettivo</p>
               : <p className="verdict">Si ferma a {meters(left)} dall’obiettivo</p>}
       <Rows rows={rows} />
       {heat > 60 && <p className="note">Al mattino i motori sono freddi. Se parti più tardi, il riscaldamento costa meno.</p>}
-      {aboard > 0 && <p className="note">Le foto contano solo quando arrivano intere a Terra: aggiungi un “Trasmetti”.</p>}
+      {blind && <p className="note">Non fotografi il punto d’arrivo: domani pianifichi su terreno mai visto.</p>}
+      {aboard > 0 && <p className="note">Le foto contano solo quando arrivano intere a Terra: {commands.some((c) => c.type === 'relay') ? 'un passaggio non basta, serve un altro “Trasmetti”.' : 'aggiungi un “Trasmetti”.'}</p>}
       {f.unknown > 0.05 && <p className="note">Tratteggio: visto solo dall’orbita, senza rocce piccole e sabbia soffice.</p>}
     </section>
   );

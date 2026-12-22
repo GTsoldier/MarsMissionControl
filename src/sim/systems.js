@@ -15,17 +15,18 @@ export const WARM = -50; // Celsius the motors need before they may turn
 export const MEMORY = 800; // Mbit
 /** W while doing each thing, computer included. Driving adds the work against slope and soil. */
 export const LOADS = { sleep: 70, blind: 850, visual: 720, auto: 680, turn: 700, heat: 500, navcam: 300, panorama: 320, relay: 260 };
-/** minutes: time taken; size: Mbit; reveals: metres of ground known once the picture is on Earth. */
+/** minutes: time taken; size: Mbit; reach: metres within which the ground is resolved, where it is in sight. */
 export const PHOTOS = {
-  navcam: { minutes: 5, size: 60, reveals: 45 },
-  panorama: { minutes: 30, size: 260, reveals: 90 },
+  navcam: { minutes: 5, size: 60, reach: 45 },
+  panorama: { minutes: 30, size: 260, reach: 90 },
 };
 const HEATING = 1 / 60; // degrees per second
 const COOLING = 2 * 3600; // seconds for the motors to follow the air
 const MOTOR_EFFICIENCY = 0.3;
 
+/** wear: damage of the wheels, 0..1 (rockHits.js). */
 export const createSystems = (sol = 1) => ({
-  battery: START_LEVEL * CAPACITY, temperature: airTemperature(DAY_START), hour: DAY_START, sol, memory: [], passes: passesOf(sol),
+  battery: START_LEVEL * CAPACITY, temperature: airTemperature(DAY_START), hour: DAY_START, sol, wear: 0, memory: [], passes: passesOf(sol),
 });
 /** An independent copy, for the forecast. */
 export const copySystems = (s) => ({ ...s, memory: s.memory.map((p) => ({ ...p })) });
@@ -59,12 +60,13 @@ export function newSol(s, sol) {
 /** Extra W for driving. need: traction over weight (slope, rolling resistance); rim: wheel speed in m/s. */
 export const drivePower = (need, rim) => (MASS * GRAVITY * Math.max(0, need) * Math.abs(rim)) / MOTOR_EFFICIENCY;
 
-/** Takes a picture if there is room for it. */
+/** Takes a picture if there is room for it, and returns it. */
 export function store(s, kind, x, z) {
   const { size } = PHOTOS[kind];
-  if (stored(s) + size > MEMORY) return false;
-  s.memory.push({ kind, x, z, size, sent: 0, sol: s.sol });
-  return true;
+  if (stored(s) + size > MEMORY) return null;
+  const photo = { kind, x, z, size, sent: 0, sol: s.sol, hour: s.hour };
+  s.memory.push(photo);
+  return photo;
 }
 
 /** The pass going on, or the next one today; undefined when there are no more. */

@@ -111,5 +111,5 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
   scene.environmentIntensity = 0.35;
   setSun(sunDir, elevation);
 
-  return { sun, hemi, haze: amount, followShadows, setSun, direction: sunDir };
+  return { sky: sky.mesh, sun, hemi, haze: amount, followShadows, setSun, direction: sunDir };
 }

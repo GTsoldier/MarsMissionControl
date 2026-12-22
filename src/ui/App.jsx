@@ -6,6 +6,7 @@ import { clockText } from '../sim/sol.js';
 import { level } from '../sim/systems.js';
 import { Battery } from './DayChart.jsx';
 import { Briefing, Execution, FreeDriving, Report, Resting, Signal } from './Cards.jsx';
+import { Viewer } from './Photos.jsx';
 import { countdown, meters } from './format.js';
 import './ui.css';
 
@@ -21,13 +22,14 @@ function TopBar({ mission, session }) {
       <nav>{PHASES.map(([k, name], i) => <span key={k} className={i === at ? 'on' : i < at ? 'past' : ''}>{name}</span>)}</nav>
       {mission.phase === 'plan' && <span className="stat">Finestra radio <b className={urgent}>{countdown(mission.left)}</b></span>}
       {(mission.phase === 'plan' || mission.phase === 'report') && <span className="stat">Obiettivo a <b>{meters(mission.goalDistance)}</b></span>}
+      {['plan', 'report'].includes(mission.phase) && mission.album.some((p) => p.shot?.url) && <button onClick={() => session.view(mission.album.length - 1)}>Foto</button>}
       {mission.phase === 'plan' && <button onClick={() => session.startFree()}>Guida libera <kbd>G</kbd></button>}
     </header>
   );
 }
 
 const HELP = {
-  plan: [['Clic', 'segna un punto'], ['Trascina', 'sposta la vista'], ['Tasto destro', 'ruota'], ['Rotella', 'zoom'], ['WASD', 'muovi'], ['H', 'vista d’insieme']],
+  plan: [['Clic', 'segna un punto'], ['Trascina', 'sposta la vista'], ['Tasto destro', 'ruota'], ['Rotella', 'zoom'], ['WASD', 'muovi'], ['H', 'vista d’insieme'], ['M', 'mappa dei rischi']],
   look: [['Trascina', 'sposta la vista'], ['Tasto destro', 'ruota'], ['Rotella', 'zoom'], ['WASD', 'muovi'], ['H', 'vista d’insieme']],
   drive: [['WASD', 'guida il rover'], ['G', 'passa alla telecamera'], ['Tasto destro', 'ruota la vista'], ['Rotella', 'zoom']],
   fly: [['WASD', 'muovi la telecamera'], ['Maiusc', 'più veloce'], ['G', 'torna a guidare'], ['Tasto destro', 'ruota'], ['Trascina', 'sposta la vista']],
@@ -57,11 +59,12 @@ function App({ mission, session }) {
       {(phase === 'uplink' || phase === 'downlink') && <Signal mission={mission} />}
       {(phase === 'night' || phase === 'idle') && <Resting mission={mission} />}
       {phase === 'run' && <Execution {...props} />}
-      {phase === 'report' && <Report mission={mission} />}
+      {phase === 'report' && <Report {...props} />}
       <div className="foot">
         <Help {...props} />
-        {(phase === 'plan' || phase === 'uplink' || phase === 'run') && <Timeline mission={mission} />}
+        {(phase === 'plan' || phase === 'uplink' || phase === 'run') && <Timeline {...props} />}
       </div>
+      {session.viewing !== null && <Viewer session={session} />}
     </>
   );
 }

@@ -5,8 +5,11 @@ import {
 } from 'three/tsl';
 import { DETAIL_TILE, MICRO_TILE } from './detail.js';
 
-/** extraSlope (vec2 dh/dx, dh/dz) and shade (albedo factor): relief laid over the ground, used by the wheel tracks. */
-export function createTerrainMaterial(field, ground, tex, { extraSlope = null, shade = null } = {}) {
+/**
+ * extraSlope (vec2 dh/dx, dh/dz) and shade (albedo factor): relief laid over the ground, used by the wheel tracks.
+ * paint: final colour, to draw over the lit ground (hazardOverlay.js).
+ */
+export function createTerrainMaterial(field, ground, tex, { extraSlope = null, shade = null, paint = null } = {}) {
   // Physical material only to turn specular down: regolith is almost purely diffuse.
   const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0, specularIntensity: 0.18 });
 
@@ -82,5 +85,6 @@ export function createTerrainMaterial(field, ground, tex, { extraSlope = null, s
     if (shade) c.mulAssign(shade);
     return max(c, vec3(0.01));
   })();
+  if (paint) mat.outputNode = paint;
   return mat;
 }

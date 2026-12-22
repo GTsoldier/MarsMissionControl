@@ -2,7 +2,8 @@
 import { TIME_SCALES } from '../sim/clock.js';
 import { airTemperature, clockText } from '../sim/sol.js';
 import { SAFE_LEVEL, level } from '../sim/systems.js';
-import { FAILURES, NOTES, PHOTO_NAMES, commandName, hours, meters, num } from './format.js';
+import { FAILURES, NOTES, commandName, hours, meters, num } from './format.js';
+import { FilmRoll } from './Photos.jsx';
 import { Rows } from './Planner.jsx';
 
 export function Briefing({ mission, session }) {
@@ -13,6 +14,7 @@ export function Briefing({ mission, session }) {
       <p>Il rover è su Marte: un tuo comando ci mette più di dieci minuti ad arrivare. Non puoi guidarlo in diretta. Prepari un piano, lo invii e scopri dopo com’è andata.</p>
       <ol>
         <li><b>Pianifica.</b> Clicca sul terreno per segnare i punti da raggiungere. Un rover trasparente mostra cosa dovrebbe succedere.</li>
+        <li><b>Guarda dove vai.</b> Conosci rocce e sabbia solo dove il rover ha fotografato. Le foto disegnano sul terreno la mappa dei rischi.</li>
         <li><b>Invia</b> prima che la finestra radio si chiuda, o il rover resta fermo un sol, cioè un giorno marziano.</li>
         <li><b>Risparmia energia.</b> Il generatore nucleare ricarica piano: se alle 17 la batteria è sotto il {num(SAFE_LEVEL * 100)} %, perdi un sol.</li>
         <li><b>Leggi il rapporto</b> e correggi il piano nel sol successivo.</li>
@@ -80,7 +82,7 @@ export function Execution({ mission, session }) {
   );
 }
 
-export function Report({ mission }) {
+export function Report({ mission, session }) {
   const r = mission.report;
   if (r.missed) {
     return (
@@ -105,7 +107,9 @@ export function Report({ mission }) {
       <span className="caption">Rapporto · sol {r.sol}</span>
       <h1 className={tone}>{title}</h1>
       <p>{text}</p>
+      <FilmRoll photos={r.received} session={session} />
       {r.safe && <p className="callout">Batteria al {num(r.dusk * 100)} % a fine giornata: il rover è in <b>safe mode</b>. Il sol {r.sol + 1} è perso, serve a ricaricare.</p>}
+      {r.worn > 0.05 && <p className="callout">Le ruote hanno urtato rocce appuntite: usura al {num(r.wear * 100)} %. Il rover va più piano del {num(r.wear * 50)} %, per sempre.</p>}
       <table>
         <thead><tr><th /><th>Previsto</th><th>Reale</th></tr></thead>
         <tbody>
@@ -113,16 +117,14 @@ export function Report({ mission }) {
           <tr><td>Durata</td><td>{hours(r.planned.duration)}</td><td>{hours(r.duration)}</td></tr>
           <tr><td>Batteria a fine sol</td><td>{num(r.plannedDusk * 100)} %</td><td>{num(r.dusk * 100)} %</td></tr>
           <tr><td>Pendenza massima</td><td>{num(r.planned.maxTilt)}°</td><td>{num(r.maxTilt)}°</td></tr>
+          {(r.worn > 0.005 || r.plannedWear > 0.005) && <tr><td>Ruote consumate</td><td>{num(r.plannedWear * 100)} %</td><td>{num(r.worn * 100)} %</td></tr>}
           <tr><td>Slittamento massimo</td><td>{num(r.planned.maxSlip * 100)} %</td><td>{num(r.maxSlip * 100)} %</td></tr>
         </tbody>
       </table>
       <ul className="log">
         {r.entries.map((e, i) => <li key={e.id} className={e.status}><b>{i + 1}</b><span>{commandName(e)}</span><i>{NOTES[e.note] ?? status[e.status]}</i></li>)}
       </ul>
-      {(r.received.length > 0 || r.aboard > 0) && (
-        <p>{r.received.length > 0 && <>Ricevute: {r.received.map((k) => PHOTO_NAMES[k.kind]).join(', ')}. Il terreno intorno ora è noto. </>}
-          {r.aboard > 0 && <span className="warn">Ancora a bordo: {r.aboard}. Partiranno con il prossimo “Trasmetti”.</span>}</p>
-      )}
+      {r.aboard > 0 && <p className="warn">Foto ancora a bordo: {r.aboard}. Partiranno con il prossimo “Trasmetti”.</p>}
       <p className="note"><span className="swatch planned" /> previsto <span className="swatch driven" /> reale · arrivo a {meters(r.miss)} dal punto previsto</p>
       <div className="actions">
         {!r.lost && <button className="primary" onClick={() => mission.openPlanning()}>{r.reached ? `Nuovo obiettivo, sol ${next}` : `Pianifica il sol ${next}`}</button>}

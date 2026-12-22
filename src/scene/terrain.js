@@ -35,7 +35,7 @@ function patchGeometry() {
  * quality: patch ring radius in vertex steps. Higher = denser mesh (about 1900 / quality pixels per step at 1080p).
  * Call mesh.userData.update(camera) before each render.
  */
-export function createTerrain(field, ground, tex, { quality = 170 } = {}) {
+export function createTerrain(field, ground, tex, { quality = 170, paint = null } = {}) {
   const geo = patchGeometry();
   const patches = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PATCHES * 4), 4);
   patches.setUsage(THREE.DynamicDrawUsage);
@@ -43,7 +43,7 @@ export function createTerrain(field, ground, tex, { quality = 170 } = {}) {
   geo.instanceCount = 0;
 
   const eye = uniform(new THREE.Vector3());
-  const material = createTerrainMaterial(field, ground, tex);
+  const material = createTerrainMaterial(field, ground, tex, { paint });
   material.positionNode = Fn(() => {
     const tile = attribute('tile', 'vec4');
     const step = tile.z.div(GRID).toVar();

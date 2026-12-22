@@ -1,5 +1,6 @@
 // Connects the mission to the world: which camera each phase uses, the keys, free driving, and time passing.
 //   G  free driving; there, WASD switch between rover and camera      Esc  back to the mission
+//   M  hazard map
 //   C  film camera / chase     + -  time     R  rover upright (free driving)     H  see rover and destination
 import { FreeDrive } from '../sim/freeDrive.js';
 import { sunAt, DAY_END } from '../sim/sol.js';
@@ -15,6 +16,8 @@ export class Session {
     this.onStep = null; // after every physics step
     this.tracks = null; // { mark, rewind, clear } of the wheel tracks
     this.phase = mission.phase;
+    this.hazards = true; // hazard map shown while planning
+    this.viewing = null; // picture of the album on screen
     this.pulse = 0;
     clock.scale = FREE_SCALE;
     this.rover = () => { const { position, heading } = sim.state; return { x: position.x, z: position.z, heading }; };
@@ -38,9 +41,19 @@ export class Session {
     else if (e.code === 'KeyC') this.toggleCamera();
     else if (e.code === 'KeyR' && free.active) free.recover();
     else if (e.code === 'KeyH') this.overview();
+    else if (e.code === 'KeyM') this.toggleHazards();
     else if (e.key === '+' || e.key === '=') this.changeTime(1);
     else if (e.key === '-') this.changeTime(-1);
     else if ((e.code === 'Delete' || e.code === 'Backspace') && mission.selected && !free.active) mission.remove(mission.selected);
+  }
+
+  toggleHazards() { this.hazards = !this.hazards; this.mission.emit(); }
+
+  /** Shows a picture of the album; null closes the viewer. */
+  view(index) {
+    const { album } = this.mission;
+    this.viewing = index === null ? null : Math.max(0, Math.min(album.length - 1, index));
+    this.mission.emit();
   }
 
   changeTime(dir) { this.clock.change(dir); this.mission.emit(); }
@@ -79,6 +92,7 @@ export class Session {
   // ---- cameras
   enter(phase) {
     this.phase = phase;
+    this.viewing = null;
     const { explorer, director } = this;
     if (phase === 'run') { this.clock.scale = RUN_SCALE; explorer.follow(null); director.start(); return; }
     director.stop();

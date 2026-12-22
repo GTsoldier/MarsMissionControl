@@ -135,7 +135,8 @@ export function createRocks(field, { exclude = [], placed = [], seed = 7 } = {})
     e.set((rand() - 0.5) * tilt, yaw, (rand() - 0.5) * tilt);
     q.setFromEuler(e);
     const y = field.heightAt(x, z) - size * sink;
-    return { x, y, z, size, variant: Math.floor(rand() * VARIANTS), q: [q.x, q.y, q.z, q.w] };
+    // top: how far it stands above the ground.
+    return { x, y, z, size, top: size * (0.62 - sink), variant: Math.floor(rand() * VARIANTS), q: [q.x, q.y, q.z, q.w] };
   }
 
   function density(x, z) {

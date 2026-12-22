@@ -7,21 +7,22 @@ import { CAPACITY, SAFE_LEVEL, createSystems, level, newSol, sleepUntil } from '
 const f = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 
 /** Runs commands from a pose; one line with forecast against reality. onStep(sim) after every physics step. */
-export function trial({ sim, rocks, forecaster }, commands, start, onStep) {
+export function trial({ sim, rocks, forecaster, mission }, commands, start, onStep) {
   sim.place(start.x, start.z, start.heading);
   const t0 = performance.now();
   const systems = createSystems(1), g = forecaster.run(commands, start, systems), took = performance.now() - t0;
-  const q = new Sequencer(sim, rocks, commands, systems), t1 = performance.now();
+  const q = new Sequencer(sim, rocks, commands, systems, { route: mission.pilot() }), t1 = performance.now();
   let steps = 0;
   while (q.step() && steps++ < 2e6) onStep?.(sim);
   const ended = systems.hour;
-  sleepUntil(systems, DAY_END); // the forecast's battery is at the end of the day too
+  if (systems.hour < DAY_END) sleepUntil(systems, DAY_END); // the forecast's battery is at the end of the day too
   const p = sim.state.position, last = commands.findLast((c) => c.type === 'drive');
   return {
     result: q.failure?.reason ?? 'done', forecast: g.problem?.reason ?? 'done',
     miss: f(Math.hypot(p.x - g.end.x, p.z - g.end.z)), short: last ? f(Math.hypot(p.x - last.x, p.z - last.z)) : 0,
     minutes: [f(g.duration / 60), f(q.time / 60)], metres: [f(g.travelled), f(q.travelled)],
     tilt: [f(g.maxTilt), f(Math.max(...q.log.map((l) => l.maxTilt)))], slip: [f(g.maxSlip, 2), f(Math.max(...q.log.map((l) => l.maxSlip)), 2)],
+    wear: [f(g.wear, 3), f(systems.wear, 3)],
     battery: [f(g.dusk, 3), f(level(systems), 3)], clock: [f(g.finish, 2), f(ended, 2)],
     ms: [f(took), f(performance.now() - t1, 0)],
   };
@@ -59,9 +60,9 @@ export function mixed(mmc) {
  * Energy balance on paper: several sols in a row with one strategy, forecast only. Each sol: wait until `leave`, drive
  * `reach` metres toward the goal (or all the way), `photo`, `relay`. Returns battery at 8:00, at 17:00 and what was done.
  */
-export function balance({ mission, forecaster, knowledge, field, rocks }, { mode = 'visual', leave = 8, reach = Infinity, photo = 'panorama', relay = true, sols = 3 } = {}, pickGoal) {
+export function balance({ mission, forecaster, knowledge, world }, { mode = 'visual', leave = 8, reach = Infinity, photo = 'panorama', relay = true, sols = 3 } = {}, pickGoal) {
   const s = createSystems(1), visited = [];
-  let at = { ...mission.landing }, goal = pickGoal(field, rocks, at, visited, 0);
+  let at = { ...mission.landing }, goal = pickGoal(world, at, visited, 0);
   const out = [];
   for (let n = 1; n <= sols; n++) {
     knowledge.reveal(at.x, at.z, 30);
@@ -79,7 +80,7 @@ export function balance({ mission, forecaster, knowledge, field, rocks }, { mode
     sleepUntil(s, 32 + (safe ? 24 : 0));
     if (safe) { out.push('  safe mode'); n++; }
     newSol(s, n + 1);
-    if (there) { visited.push(goal); goal = pickGoal(field, rocks, at, visited, visited.length); }
+    if (there) { visited.push(goal); goal = pickGoal(world, at, visited, visited.length); }
   }
   return `${mode} da ${leave}${reach < 1e9 ? ` ${reach} m` : ''}\n  ${out.join('\n  ')}`;
 }

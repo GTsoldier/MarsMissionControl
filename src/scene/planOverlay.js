@@ -47,12 +47,23 @@ function ghostOf(rover) {
   return { mesh, tone };
 }
 
+/** Points every half metre, so that the line lies on the ground. */
+function alongGround(corners) {
+  const out = [];
+  for (let i = 1; i < corners.length; i++) {
+    const a = corners[i - 1], b = corners[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
+    for (let k = i > 1 ? 1 : 0; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n, known: false });
+  }
+  return out;
+}
+
 export function createPlanOverlay({ field, rover, mission, camera, dom }) {
   const group = new THREE.Group();
   group.name = 'plan-overlay';
   const planned = createGroundRibbon({ colors: [ACCENT, WARN, BAD], flow: 0.9 });
   const driven = createGroundRibbon({ colors: [DRIVEN, WARN, BAD], width: 0.07, opacity: 0.9 });
-  group.add(planned, driven);
+  const suggested = createGroundRibbon({ colors: ['#b8fff4', WARN, BAD], width: 0.05, opacity: 0.8 }); // dashed: only a proposal
+  group.add(planned, driven, suggested);
 
   const ghost = ghostOf(rover);
   group.add(ghost.mesh);
@@ -117,6 +128,8 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
     const reporting = mission.phase === 'report' && !mission.report.missed;
     if (planning || reporting || mission.phase === 'run' || mission.phase === 'downlink') planned.userData.set(forecast.path, (x, z) => field.heightAt(x, z)); else planned.visible = false;
     if (reporting) driven.userData.set(mission.report.path, (x, z) => field.heightAt(x, z)); else driven.visible = false;
+    const way = mission.phase === 'plan' && mission.suggestion;
+    if (way) suggested.userData.set(alongGround([way.from, ...way.points]), (x, z) => field.heightAt(x, z)); else suggested.visible = false;
     for (const m of markers) { m.root.visible = false; m.label.hidden = true; }
     place(marker(0, goalLook, 3.4), goal.x, goal.z, 'Obiettivo', 'goal');
     // Where the forecast sees trouble.

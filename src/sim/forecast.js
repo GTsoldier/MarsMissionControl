@@ -7,7 +7,8 @@ import {
   CUTOFF, LOADS, PHOTOS, WARM, copySystems, drivePower, level, nextPass, pass, sleepUntil, store, stored, transmit,
 } from './systems.js';
 import { MAX_SPEED, TIP_ANGLE } from './roverSim.js';
-import { DRIVE_MODES, TURN_RATE, ARRIVED, pursuit, goesBackwards } from './commands.js';
+import { DRIVE_MODES, TURN_RATE, ARRIVED, onLine, passLegs, pursuit, goesBackwards } from './commands.js';
+import { createHits, rockAhead, wearOut, wheelSpeed } from './rockHits.js';
 import { findWay, HAZARD_RANGE, wrap } from './autonav.js';
 
 const DS = 0.25; // metres of wheel travel per sample
@@ -16,7 +17,8 @@ const STEER_TIME = 8; // seconds to line up the wheels
 // Metres a wheel has to climb on a rock. The rocker-bogie gets over almost anything, but it tilts and slips doing so.
 const HIGH_ROCK = 0.26, HUGE_ROCK = 0.42;
 
-export function createForecaster({ field, rocks, knowledge, geometry }) {
+/** route(from, to): way on the hazard map for the autonomous drive (route.js). */
+export function createForecaster({ field, rocks, knowledge, geometry, route = null }) {
   const { hubs, radius } = geometry;
   const midZ = hubs.reduce((s, h) => s + h.z, 0) / 6;
   const soil = {};
@@ -53,6 +55,7 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
   function run(commands, start, now) {
     const systems = copySystems(now), history = [{ hour: systems.hour, level: level(systems) }];
     let { x, z, heading } = start, time = 0, travelled = 0, sink = 0, problem = null, rock = null;
+    const hits = createHits(hubs);
     const belief = { x, z }, path = [], results = [];
     /** Time passes with a load in W; stops the plan when the battery or the day are over. */
     const spend = (index, seconds, load, options) => {
@@ -110,10 +113,16 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
         sample(pose(x, z, heading, seenRocks(x, z, 2.5)), 0, result);
       }
       if (!problem && command.type === 'drive') {
-        const mode = DRIVE_MODES[command.mode], speed = MAX_SPEED * mode.speed;
-        const aim = () => ({ d: Math.hypot(command.x - belief.x, command.z - belief.z), bearing: Math.atan2(command.x - belief.x, command.z - belief.z) });
-        let { d, bearing } = aim();
-        const back = goesBackwards(wrap(bearing - heading), d), dir = back ? -1 : 1;
+        const mode = DRIVE_MODES[command.mode];
+        const legs = command.mode === 'auto' && route ? [...route(belief, command).points] : [command];
+        const origin = { ...belief };
+        const aim = () => {
+          passLegs(legs, belief);
+          const to = command.mode === 'auto' ? legs[0] : onLine(origin, command, belief), dx = to.x - belief.x, dz = to.z - belief.z;
+          return { d: Math.hypot(legs[0].x - belief.x, legs[0].z - belief.z), bearing: Math.atan2(dx, dz), reach: Math.hypot(dx, dz) };
+        };
+        let { d, bearing, reach } = aim();
+        const back = legs.length < 2 && goesBackwards(wrap(bearing - heading), d), dir = back ? -1 : 1;
         const turn = wrap(bearing + (back ? Math.PI : 0) - heading);
         if (Math.abs(turn) > 0.35 && d > ARRIVED) { heading = wrap(heading + turn); spend(index, Math.abs(turn) / TURN_RATE + STEER_TIME, LOADS[command.mode], moving); }
         let list = [], listAt = null, arc = 0, stalled = 0, detours = 0;
@@ -121,10 +130,10 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
           if (!listAt || Math.hypot(x - listAt.x, z - listAt.z) > 2) { list = seenRocks(x, z, HAZARD_RANGE + 2); listAt = { x, z }; }
           let err = wrap(bearing + (back ? Math.PI : 0) - heading);
           if (d < 1.5 && Math.abs(err) > 1.2) break;
-          let k = pursuit(err, d);
+          let k = pursuit(err, reach);
           if (command.mode === 'auto' && !back && d > 2.5) {
             if (i % 3 === 0) {
-              const goal = { x: command.x + x - belief.x, z: command.z + z - belief.z };
+              const goal = { x: legs[0].x + x - belief.x, z: legs[0].z + z - belief.z };
               const way = findWay(x, z, heading, goal, ground, list, detours);
               if (!way) { problem = { index, reason: 'blocked', x, z }; break; }
               if (way.turn !== undefined) {
@@ -139,6 +148,10 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
             k = arc;
           }
           heading = wrap(heading + k * DS);
+          if (i % 2 === 0) wearOut(systems, hits(list, x, z, heading, command.mode !== 'blind'));
+          if (command.mode === 'visual' && rockAhead(list, x, z, heading, dir, d)) { problem = { index, reason: 'rock', x, z }; break; }
+          if (command.mode === 'visual' && !rock && rockAhead(list, x, z, heading, dir, d, 0.35)) rock = { index, x, z };
+          const speed = MAX_SPEED * mode.speed * wheelSpeed(systems);
           const p = pose(x, z, heading, list);
           // Traction needed on this slope, and the slip that gives it.
           const climb = p.along * dir, need = climb + soil.drag + (SINK_DRAG * sink) / radius;
@@ -160,7 +173,7 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
           else if (stalled > 16) problem = { index, reason: 'stuck', x, z };
           if (p.climb > HIGH_ROCK) rock ??= { index, x, z };
           if (problem) break;
-          ({ d, bearing } = aim());
+          ({ d, bearing, reach } = aim());
         }
         if (!problem) spend(index, STEER_TIME, LOADS[command.mode], moving);
       }
@@ -176,7 +189,7 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
     while (systems.hour < DAY_END - 1e-6) { sleepUntil(systems, Math.min(DAY_END, systems.hour + 0.5)); history.push({ hour: systems.hour, level: level(systems) }); }
     const total = path.length - 1;
     return {
-      path, results, duration: time, travelled, problem, rock, history, finish, dusk: level(systems), memory: systems.memory,
+      path, results, duration: time, travelled, problem, rock, history, finish, dusk: level(systems), memory: systems.memory, wear: systems.wear,
       end: path[path.length - 1],
       maxTilt: Math.max(0, ...results.map((r) => r.maxTilt)),
       maxSlip: Math.max(0, ...results.map((r) => r.maxSlip)),

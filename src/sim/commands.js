@@ -6,6 +6,7 @@ import { MAX_SPEED, STEP } from './roverSim.js';
 import { DAY_END } from './sol.js';
 import { SINK_DRAG } from './soil.js';
 import { CUTOFF, LOADS, PHOTOS, WARM, drivePower, level, nextPass, pass, store, stored, transmit } from './systems.js';
+import { createHits, rockAhead, wearOut, wheelSpeed } from './rockHits.js';
 import { findWay, HAZARD_RANGE, wrap } from './autonav.js';
 
 /**
@@ -19,19 +20,44 @@ export const DRIVE_MODES = {
 };
 export const TURN_RATE = MAX_SPEED / 1.5; // rad/s, as in RoverSim
 export const ARRIVED = 0.35; // metres
+const NEAR_ENOUGH = 3; // metres, for the turning points of a route
+const REPLAN = 4; // metres between two looks at the map, autonomous drive
+const LOOKAHEAD = 5; // metres
 const MAX_CURVATURE = 0.22;
 const REVERSE_RANGE = 12; // a waypoint this close and behind is reached backwards, without turning
 const SPEEDUP = { wait: 20, heat: 12, photo: 6, relay: 5 }; // with the wheels still, time is shown even faster
 
 /** Steering toward a goal d metres away, err radians off the nose. */
 export const pursuit = (err, d) => Math.min(MAX_CURVATURE, Math.max(-MAX_CURVATURE, (2 * Math.sin(err)) / Math.max(d, 2)));
+/**
+ * Where to point the nose to stay on the line drawn in the plan: LOOKAHEAD metres further along it, then its end.
+ * Pointing at a far waypoint instead, a rover off the line never comes back to it.
+ */
+export function onLine(from, to, at) {
+  const dx = to.x - from.x, dz = to.z - from.z, length = Math.hypot(dx, dz);
+  const t = length > 0.01 ? ((at.x - from.x) * dx + (at.z - from.z) * dz) / length + LOOKAHEAD : Infinity;
+  return t >= length ? to : { x: from.x + (dx * t) / length, z: from.z + (dz * t) / length };
+}
+/** Drops the turning points of a route already reached, or left behind while steering around something. True if any was. */
+export function passLegs(legs, at) {
+  let passed = false;
+  for (; legs.length > 1; legs.shift(), passed = true) {
+    const [a, b] = legs, dx = at.x - a.x, dz = at.z - a.z;
+    if (Math.hypot(dx, dz) > NEAR_ENOUGH && dx * (b.x - a.x) + dz * (b.z - a.z) < 0) break;
+  }
+  return passed;
+}
 export const goesBackwards = (err, d) => Math.abs(err) > 2.1 && d < REVERSE_RANGE;
 
 export class Sequencer {
-  /** systems: battery, temperature, memory and clock (systems.js), changed as the sequence runs. */
-  constructor(sim, rocks, commands, systems) {
-    Object.assign(this, { sim, rocks, commands, systems });
+  /**
+   * systems: battery, temperature, memory and clock (systems.js), changed as the sequence runs. route(from, to): way for the
+   * autonomous drive, asked again as it moves on (createPilot in route.js). shoot(kind): takes the pictures, returns { pending } (tiles to go).
+   */
+  constructor(sim, rocks, commands, systems, { route = null, shoot = null } = {}) {
+    Object.assign(this, { sim, rocks, commands, systems, route, shoot });
     this.index = -1;
+    this.hits = createHits(sim.geo.hubs);
     this.time = 0;
     this.done = false;
     this.failure = null; // { index, reason }
@@ -62,6 +88,8 @@ export class Sequencer {
     this.detours = 0;
     this.think = 0;
     this.warm = false;
+    this.shot = null;
+    this.legs = null; // points of the route still to reach, autonomous drive only
     if (this.index >= this.commands.length) { this.finish(); return; }
     this.log[this.index].status = 'running';
     this.startHeading = this.sim.state.heading;
@@ -123,8 +151,11 @@ export class Sequencer {
     } else if (command.type === 'photo') {
       still('photo');
       load = LOADS[command.kind];
+      if (sim.parked) this.shot ??= this.shoot?.(command.kind) ?? {};
       if (this.elapsed >= PHOTOS[command.kind].minutes * 60) {
-        if (!store(systems, command.kind, s.position.x, s.position.z)) log.note = 'memory';
+        if (this.shot?.pending > 0) return false; // the cameras are still at work: time waits
+        const photo = store(systems, command.kind, s.position.x, s.position.z);
+        if (photo) Object.assign(photo, { shot: this.shot, hour: this.shot?.hour ?? photo.hour }); else log.note = 'memory';
         this.next();
         return !this.done;
       }
@@ -171,19 +202,32 @@ export class Sequencer {
     this.sim.drive({ turn: Math.sign(err) * Math.min(1, Math.max(0.3, Math.abs(err) * 4)) });
   }
 
-  driveTo({ mode, x, z }, s) {
+  driveTo({ mode, ...end }, s) {
     const { sim, belief } = this, limits = DRIVE_MODES[mode];
-    const d = Math.hypot(x - belief.x, z - belief.z), bearing = Math.atan2(x - belief.x, z - belief.z);
+    if (mode === 'auto' && this.route) {
+      if (!this.legs || Math.hypot(belief.x - this.asked.x, belief.z - this.asked.z) > REPLAN) {
+        this.legs = [...this.route(belief, end).points];
+        this.asked = { ...belief };
+        this.detours = 0;
+        this.best = Infinity;
+      }
+      if (passLegs(this.legs, belief)) this.best = Infinity;
+    }
+    const { x, z } = this.legs?.[0] ?? end;
+    if (this.phase === null) this.origin = { ...belief };
+    const aim = mode === 'auto' ? { x, z } : onLine(this.origin, end, belief);
+    const d = Math.hypot(x - belief.x, z - belief.z), bearing = Math.atan2(aim.x - belief.x, aim.z - belief.z);
     if (this.phase === null) {
-      this.backwards = goesBackwards(wrap(bearing - s.heading), d);
+      this.backwards = !(this.legs?.length > 1) && goesBackwards(wrap(bearing - s.heading), d);
       this.phase = 'aim';
     }
     const err = wrap(bearing + (this.backwards ? Math.PI : 0) - s.heading);
     if (d < ARRIVED || (d < 1.5 && Math.abs(err) > 1.2)) { sim.drive(); this.phase = 'settle'; return; }
     if (this.phase === 'aim') {
-      if (Math.abs(err) < 0.35) { this.phase = 'go'; this.best = Infinity; } else this.turnTo(bearing + (this.backwards ? Math.PI : 0), s.heading, 'go');
+      if (Math.abs(err) < 0.35) { this.phase = 'go'; this.best = Infinity; } else this.phase = 'align';
       return;
     }
+    if (this.phase === 'align') { this.turnTo(bearing + (this.backwards ? Math.PI : 0), s.heading, 'go'); return; }
     if (this.phase === 'avoid') { this.turnTo(this.escape, s.heading, 'go'); return; }
     if (Math.abs(err) > 0.9 && mode !== 'auto') { this.phase = 'aim'; this.best = Infinity; return; }
 
@@ -193,16 +237,18 @@ export class Sequencer {
     const truth = Math.hypot(x - s.position.x, z - s.position.z);
     if (this.watch(mode === 'blind' ? Math.min(truth, d) : truth, 0.1)) return;
 
-    let k = pursuit(err, d);
-    if (mode === 'auto' && !this.backwards) {
-      if ((this.think -= STEP) <= 0) {
-        this.think = 1;
-        const { x: px, z: pz } = s.position;
-        const seen = this.rocks ? this.rocks.userData.near(px, pz, HAZARD_RANGE) : [];
+    let k = pursuit(err, Math.hypot(aim.x - belief.x, aim.z - belief.z));
+    const { x: px, z: pz } = s.position, heightAt = (a, b) => sim.field.heightAt(a, b), due = (this.think -= STEP) <= 0;
+    if (due) {
+      this.think = 1;
+      const seen = this.rocks ? this.rocks.userData.near(px, pz, HAZARD_RANGE) : [];
+      wearOut(this.systems, this.hits(seen, px, pz, s.heading, mode !== 'blind'));
+      if (mode === 'visual' && rockAhead(seen, px, pz, s.heading, this.backwards ? -1 : 1, d)) { this.fail('rock'); return; }
+      if (mode === 'auto' && !this.backwards) {
         // The goal is shifted by the position error, so the rover steers to where it believes the waypoint is.
         const goal = { x: x + px - belief.x, z: z + pz - belief.z };
         const way = d < 2.5 ? { arc: k }
-          : findWay(px, pz, s.heading, goal, (a, b) => sim.field.heightAt(a, b), seen, this.detours);
+          : findWay(px, pz, s.heading, goal, heightAt, seen, this.detours);
         if (!way) { this.fail('blocked'); return; }
         if (way.turn !== undefined) {
           this.detours++;
@@ -213,9 +259,9 @@ export class Sequencer {
         }
         this.arc = way.arc;
       }
-      k = d < 2.5 ? k : this.arc;
     }
-    sim.drive({ speed: limits.speed * (this.backwards ? -1 : 1), curvature: this.backwards ? -k : k });
+    if (mode === 'auto' && !this.backwards && d >= 2.5) k = this.arc ?? k;
+    sim.drive({ speed: limits.speed * wheelSpeed(this.systems) * (this.backwards ? -1 : 1), curvature: this.backwards ? -k : k });
   }
 
   /** Gives up after three minutes without progress (a remaining distance or angle that does not shrink). */

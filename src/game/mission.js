@@ -3,19 +3,27 @@
 // No rendering and no DOM: the interface subscribes and calls the methods, the scene reads the state.
 import { Sequencer } from '../sim/commands.js';
 import { DAY_START, DAY_END } from '../sim/sol.js';
-import { PHOTOS, SAFE_LEVEL, createSystems, level, newSol, sleepUntil } from '../sim/systems.js';
+import { SAFE_LEVEL, createSystems, level, newSol, sleepUntil } from '../sim/systems.js';
 
 export const PLAN_TIME = 240; // real seconds before the uplink window closes
 export const FIRST_PLAN_TIME = 420; // the first sol leaves time to learn
 const UPLINK_TIME = 5; // real seconds the light delay is compressed to
 const EVENING_TIME = 6, NIGHT_TIME = 6; // real seconds from the last command to sunset, and from there to the morning
 const GOAL_RADIUS = 6; // metres
-const KNOWN_AT_REST = 30, KNOWN_ON_THE_WAY = 14; // metres mapped around the rover, until tappa 5 brings the cameras
+const FELT = 3; // metres around the rover known without a picture: its wheels have been there
+const DOUBT = 0.15; // part of the way never photographed above which a plan is not sound
 const MAX_COMMANDS = 12;
 
 export class Mission {
-  constructor({ sim, rocks, knowledge, forecaster, findGoal, clock }) {
-    Object.assign(this, { sim, rocks, knowledge, forecaster, findGoal, clock });
+  /**
+   * findGoal(from, visited, stage): search for the next destination, a generator. route(from, to): way on the hazard map.
+   * pilot(): the same for the autonomous drive, which learns as it goes.
+   * cameras (set later, needs the scene): shoot(kind, info), hazcams(info).
+   */
+  constructor({ sim, rocks, knowledge, forecaster, findGoal, route, pilot, clock }) {
+    Object.assign(this, { sim, rocks, knowledge, forecaster, findGoal, route, pilot, clock });
+    this.cameras = null;
+    this.survey = null; // picture taken after landing
     this.listeners = new Set();
     this.version = 0;
     const { position, heading } = sim.state;
@@ -24,10 +32,10 @@ export class Mission {
     this.start();
   }
 
-  /** findGoal(from, visited, stage): the next destination. */
   start() {
     this.visited = [];
-    this.goal = this.findGoal(this.landing, this.visited, 0);
+    this.search = this.findGoal(this.landing, this.visited, 0);
+    this.seek(true);
     this.systems = createSystems(1);
     this.sol = 1;
     this.phase = 'briefing';
@@ -37,9 +45,29 @@ export class Mission {
     this.used = 0; // sols with an executed plan
     this.driveMode = 'visual';
     this.delay = 11 * 60 + 20;
-    this.knowledge.cells.fill(0);
-    this.knowledge.reveal(this.landing.x, this.landing.z, KNOWN_AT_REST);
+    for (const { shot } of this.album ?? []) if (shot?.url && shot !== this.survey?.shot) URL.revokeObjectURL(shot.url);
+    this.album = []; // pictures on Earth, oldest first
+    this.knowledge.clear();
+    this.knowledge.reveal(this.landing.x, this.landing.z, FELT);
+    if (this.survey) this.receive(this.survey);
     this.clearPlan();
+  }
+
+  /** The first look around, taken by the Navcam after the landing. Resolves once the picture is on the map. */
+  async lookAround() {
+    this.survey = { kind: 'navcam', sol: 0, hour: 15.5, shot: this.cameras.shoot('navcam', { sol: 0, hour: 15.5 }) };
+    return this.survey.shot.ready.then(() => { this.receive(this.survey); this.emit(); });
+  }
+
+  /** A picture reaches Earth: into the album, and what it shows onto the map. */
+  receive(photo) {
+    this.album.push(photo);
+    photo.shot?.ready?.then(({ scan }) => {
+      if (!this.album.includes(photo)) return; // the mission was restarted meanwhile
+      this.knowledge.merge(scan);
+      if (this.phase === 'plan') this.replan(); // elsewhere the forecast is the one that was sent
+      this.emit();
+    }).catch(() => {});
   }
 
   restart() {
@@ -63,7 +91,45 @@ export class Mission {
   replan() {
     const { position, heading } = this.sim.state;
     this.forecast = this.forecaster.run(this.commands, { x: position.x, z: position.z, heading }, this.systems);
+    this.suggestion = this.suggest();
     this.planVersion = (this.planVersion ?? 0) + 1;
+  }
+
+  /**
+   * The safest way to the destination on the hazard map: { points, length, risk, from, keep }. It starts where the last good
+   * command ends; keep: how many commands to keep. When the plan gets there but over doubtful ground, a whole new way
+   * from the start; null when the plan is sound, or is already that way.
+   */
+  suggest() {
+    if (this.phase !== 'plan' || !this.route) return null;
+    const { forecast: f, goal, commands } = this, bad = f.problem?.index ?? commands.length;
+    if (['power', 'time'].includes(f.problem?.reason)) return null; // another way does not help
+    if (f.problem && commands[bad].type !== 'drive' && commands[bad].type !== 'turn') return null;
+    const at = bad < commands.length ? f.path[bad ? f.results[bad - 1].end : 0] : f.end;
+    if (Math.hypot(goal.x - at.x, goal.z - at.z) >= GOAL_RADIUS) return { ...this.route(at, goal), from: { x: at.x, z: at.z }, keep: bad };
+    if (f.unknown < DOUBT && !f.rock && f.maxTilt < 18) return null;
+    const drives = commands.filter((c) => c.type === 'drive'), start = f.path[0];
+    if (drives.some((c) => c.mode === 'auto')) return null; // it finds the way by itself
+    const way = this.route(start, goal);
+    const same = drives.length === way.points.length && way.points.every((p, i) => Math.hypot(p.x - drives[i].x, p.z - drives[i].z) < 1);
+    return same ? null : { ...way, from: { x: start.x, z: start.z }, keep: 0 };
+  }
+
+  /** Puts the suggested way into the plan, before the pictures and the transmission that follow the last drive. */
+  followSuggestion() {
+    const s = this.suggestion;
+    if (!s) return;
+    this.edit(() => {
+      const kept = this.commands.filter((c, i) => i < s.keep || (c.type !== 'drive' && c.type !== 'turn'));
+      const at = kept.findLastIndex((c) => c.type === 'drive' || c.type === 'turn') + 1;
+      const leading = at || kept.findIndex((c) => c.type !== 'wait'); // after the waits, if nothing moves yet
+      const drives = (this.driveMode === 'auto' ? s.points.slice(-1) : s.points) // the autonomous drive finds the same way by itself
+        .slice(0, MAX_COMMANDS - kept.length).map(({ x, z }) => ({ type: 'drive', mode: this.driveMode, x, z, id: this.nextId++ }));
+      kept.splice(leading < 0 ? kept.length : leading, 0, ...drives);
+      this.commands = kept;
+      this.selected = null;
+      this.moving = false;
+    });
   }
 
   edit(fn) {
@@ -126,7 +192,8 @@ export class Mission {
   // ---- phases
   /** From the briefing straight to the plan; from a report, through the night. */
   openPlanning() {
-    if (this.phase !== 'report') { this.plan(); return; }
+    if (this.phase === 'briefing') { this.plan(); return; }
+    if (this.phase !== 'report' || this.report.lost) return;
     const sols = this.report.safe ? 2 : 1; // in safe mode the rover only charges for a whole sol
     if (this.report.reached) this.nextGoal();
     this.night = { from: level(this.systems), sols, sol: this.sol + sols };
@@ -139,6 +206,7 @@ export class Mission {
   }
 
   plan() {
+    this.seek(true);
     this.sequencer = null;
     this.phase = 'plan';
     this.left = this.sol === 1 ? FIRST_PLAN_TIME : PLAN_TIME;
@@ -146,11 +214,21 @@ export class Mission {
     this.emit();
   }
 
+  /** Looks for the next destination a little at a time, while the night goes by. */
   nextGoal() {
     const { position: p } = this.sim.state;
     this.visited.push(this.goal);
-    this.goal = this.findGoal(p, this.visited, this.visited.length);
+    this.search = this.findGoal({ x: p.x, z: p.z }, this.visited, this.visited.length);
     this.reached = false;
+  }
+
+  /** One step of the search, or all that is left of it. */
+  seek(all = false) {
+    while (this.search) {
+      const { done, value } = this.search.next();
+      if (done) { this.goal = value; this.search = null; }
+      if (!all) return;
+    }
   }
 
   send() {
@@ -177,8 +255,11 @@ export class Mission {
 
   execute() {
     this.phase = 'run';
-    this.before = { ...this.sim.state.position, level: level(this.systems) };
-    this.sequencer = new Sequencer(this.sim, this.rocks, this.commands, this.systems);
+    this.before = { ...this.sim.state.position, level: level(this.systems), wear: this.systems.wear };
+    this.sequencer = new Sequencer(this.sim, this.rocks, this.commands, this.systems, {
+      route: this.pilot(), shoot: (kind) => this.cameras?.shoot(kind, { sol: this.sol, hour: this.systems.hour }),
+    });
+    this.hazcams = [];
     this.clock.debt = 0;
     this.emit();
   }
@@ -193,6 +274,7 @@ export class Mission {
       else if (this.second !== said) this.emit();
     } else if (this.arrive) {
       this.progress = Math.min(1, this.progress + dt / this.travelTime);
+      this.seek();
       if (this.lapsing) sleepUntil(this.systems, this.lapsing.from + (this.lapsing.to - this.lapsing.from) * this.progress);
       if (this.progress < 1) { this.emit(); return; }
       const next = this.arrive;
@@ -200,8 +282,11 @@ export class Mission {
       next();
     } else if (this.phase === 'run') {
       this.pulse = (this.pulse ?? 0) + dt;
-      if (this.sequencer.done) { this.evening = level(this.systems); this.lapse('downlink', DAY_END, EVENING_TIME, () => this.debrief()); }
-      else if (this.pulse > 0.15) { this.pulse = 0; this.emit(); }
+      if (this.sequencer.done) {
+        const { sol } = this, { hour } = this.systems;
+        this.hazcams = (this.cameras?.hazcams({ sol, hour }) ?? []).map((shot) => ({ kind: 'hazcam', sol, hour, shot }));
+        this.evening = level(this.systems); this.lapse('downlink', DAY_END, EVENING_TIME, () => this.debrief());
+      } else if (this.pulse > 0.15) { this.pulse = 0; this.emit(); }
     }
   }
 
@@ -222,11 +307,10 @@ export class Mission {
   /** Downlink complete: what happened, against what was expected. */
   debrief() {
     const { sequencer: q, sim, forecast, goal, before } = this, s = sim.state, p = s.position;
-    q.path.forEach((k) => this.knowledge.reveal(k.x, k.z, KNOWN_ON_THE_WAY));
-    this.knowledge.reveal(p.x, p.z, KNOWN_AT_REST);
-    // Pictures count once they are on Earth: they show the ground around the place where they were taken.
-    const { systems } = this, received = systems.memory.filter((k) => k.sent >= k.size);
-    for (const k of received) this.knowledge.reveal(k.x, k.z, PHOTOS[k.kind].reveals);
+    q.path.forEach((k) => this.knowledge.reveal(k.x, k.z, FELT));
+    this.knowledge.reveal(p.x, p.z, FELT);
+    // Pictures count once they are on Earth. The small ones of the hazard cameras come with the telemetry.
+    const { systems } = this, received = [...systems.memory.filter((k) => k.sent >= k.size), ...this.hazcams];
     systems.memory = systems.memory.filter((k) => k.sent < k.size);
     const dusk = level(systems);
     this.used++;
@@ -237,6 +321,7 @@ export class Mission {
       travelled: q.travelled, straight: Math.hypot(p.x - before.x, p.z - before.z), duration: q.time,
       miss: Math.hypot(forecast.end.x - p.x, forecast.end.z - p.z), foreseen: !!forecast.problem,
       planned: { travelled: forecast.travelled, duration: forecast.duration, maxTilt: forecast.maxTilt, maxSlip: forecast.maxSlip },
+      wear: systems.wear, worn: systems.wear - before.wear, plannedWear: forecast.wear - before.wear,
       maxTilt: Math.max(0, ...q.log.map((l) => l.maxTilt)), maxSlip: Math.max(0, ...q.log.map((l) => l.maxSlip)),
       entries: this.commands.map((c, i) => ({ ...c, ...q.log[i] })),
       path: q.path, stuck: s.sink > 0.08,
@@ -244,6 +329,7 @@ export class Mission {
       safe: dusk < SAFE_LEVEL && !sim.rolled,
     };
     this.phase = 'report';
+    received.forEach((k) => this.receive(k));
     this.emit();
   }
 
@@ -258,28 +344,70 @@ export class Mission {
   get hour() { return this.phase === 'briefing' ? DAY_END : this.systems.hour; }
 }
 
-const STAGES = [[50, 78], [85, 125], [120, 170]]; // metres to the first destination, the second, the others
+const STAGES = [[50, 78], [75, 130], [110, 175]]; // metres to the first destination, the second, the others
+
+const TRIES = 150; // destinations examined for a hidden danger
+const DANGERS = ['rock', 'tilt', 'slip', 'stuck', 'rolled'];
 
 /**
- * A destination: a boulder with a gentle, mostly clear way to it. The goal is a spot a few metres short of the boulder.
- * visited: goals already reached, not to be offered again.
+ * A destination: a boulder with a gentle way to it, as seen from orbit; the goal is a spot a few metres short of it. The
+ * first is easy. The others are chosen so that seeing matters: the straight line, fine on the orbital map, is stopped by
+ * something only a picture shows, and a safe way around exists; better still when the way suggested from the orbital map
+ * runs into it too. The ground itself is never changed.
+ * world: field and rocks; orbit, truth: { route, forecaster } with nothing photographed and, for truth, everything known
+ * around reveal(x, z, r). visited: goals already reached, not to be offered again. A generator: it stops after each
+ * destination examined (about 25 ms), so that the search can be spread over many frames.
  */
-export function pickGoal(field, rocks, start, visited = [], stage = 0) {
-  const [least, most] = STAGES[Math.min(stage, STAGES.length - 1)], limit = field.size / 2 - 60;
-  let best = null, bestCost = Infinity;
-  for (const r of rocks.userData.near(start.x, start.z, most, 0.8)) {
+export function* searchGoal({ field, rocks, orbit, truth }, start, visited = [], stage = 0) {
+  const [least, most] = STAGES[Math.min(stage, STAGES.length - 1)], limit = field.size / 2 - 60, found = [];
+  for (const r of rocks.userData.near(start.x, start.z, most, stage ? 0.55 : 0.8)) {
     const d = Math.hypot(r.x - start.x, r.z - start.z);
     if (d < least || Math.max(Math.abs(r.x), Math.abs(r.z)) > limit) continue;
     if (visited.some((g) => Math.hypot(g.x - r.x, g.z - r.z) < 40)) continue;
-    const ux = (r.x - start.x) / d, uz = (r.z - start.z) / d, stop = d - r.size - 3;
-    let steepest = 0;
-    for (let s = 2; s < stop; s += 2) {
-      const x = start.x + ux * s, z = start.z + uz * s;
-      const a = (field.coarseAt(x + 1.5, z) - field.coarseAt(x - 1.5, z)) / 3, b = (field.coarseAt(x, z + 1.5) - field.coarseAt(x, z - 1.5)) / 3;
-      steepest = Math.max(steepest, Math.hypot(a, b));
+    // Which side of the boulder to stop at: the near one, or also the flanks.
+    for (const side of stage ? [0, 1, -1] : [0]) {
+      const a = Math.atan2(start.x - r.x, start.z - r.z) + side, gx = r.x + Math.sin(a) * (r.size + 3), gz = r.z + Math.cos(a) * (r.size + 3);
+      const stop = Math.hypot(gx - start.x, gz - start.z), ux = (gx - start.x) / stop, uz = (gz - start.z) / stop;
+      let steepest = 0;
+      for (let s = 2; s < stop; s += 2) {
+        const x = start.x + ux * s, z = start.z + uz * s;
+        const across = (field.coarseAt(x + 1.5, z) - field.coarseAt(x - 1.5, z)) / 3, along = (field.coarseAt(x, z + 1.5) - field.coarseAt(x, z - 1.5)) / 3;
+        steepest = Math.max(steepest, Math.hypot(across, along));
+      }
+      found.push({ x: gx, z: gz, rock: r, distance: stop, steepest, cost: Math.max(0, steepest - 0.2) * 20 - Math.min(r.size, 1.6) });
     }
-    const cost = Math.max(0, steepest - 0.2) * 20 - Math.min(r.size, 1.6);
-    if (cost < bestCost) { bestCost = cost; best = { x: start.x + ux * stop, z: start.z + uz * stop, rock: r, distance: stop, steepest }; }
   }
-  return best ?? { x: start.x + (start.x > 0 ? -40 : 40), z: start.z + (start.z > 0 ? -40 : 40), distance: 56 };
+  found.sort((a, b) => a.cost - b.cost);
+  if (!found.length) return { x: start.x + (start.x > 0 ? -40 : 40), z: start.z + (start.z > 0 ? -40 : 40), distance: 56 };
+  if (stage === 0 || !truth) return found[0];
+
+  const from = { x: start.x, z: start.z, heading: Math.atan2(found[0].x - start.x, found[0].z - start.z) };
+  const danger = ({ forecaster }, points, aside = 0) => {
+    const at = { ...from, x: from.x + aside * Math.cos(from.heading), z: from.z - aside * Math.sin(from.heading) };
+    const { problem } = forecaster.run(points.map((p) => ({ type: 'drive', mode: 'visual', x: p.x, z: p.z })), at, createSystems(1));
+    return problem && DANGERS.includes(problem.reason) ? problem.reason : null;
+  };
+  let sound = null, narrow = null, plain = null;
+  for (const goal of found.slice(0, TRIES)) {
+    yield;
+    truth.reveal((start.x + goal.x) / 2, (start.z + goal.z) / 2, goal.distance / 2 + 25);
+    if (danger(truth, truth.route(from, goal).points)) continue; // no safe way that we know of
+    // A danger that a step aside avoids is luck, not a decision.
+    const trap = danger(orbit, [goal]) ? null : danger(truth, [goal]);
+    if (trap) {
+      goal.trap = trap;
+      const wide = danger(truth, [goal], 0.7) && danger(truth, [goal], -0.7);
+      goal.deep = !!danger(truth, orbit.route(from, goal).points);
+      if (wide && goal.deep) return goal;
+      if (wide) plain ??= goal; else narrow ??= goal;
+    }
+    sound ??= goal;
+  }
+  return plain ?? narrow ?? sound ?? found[0];
+}
+
+/** The same search, all at once. */
+export function pickGoal(...args) {
+  const search = searchGoal(...args);
+  for (;;) { const { done, value } = search.next(); if (done) return value; }
 }

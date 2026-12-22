@@ -2,8 +2,8 @@
 // steep ground. Used by the rover itself (it sees what is around it) and by the forecast (only what is known).
 const CURVATURES = [0, 0.05, -0.05, 0.1, -0.1, 0.16, -0.16, 0.22, -0.22];
 const LOOK = 5, STEP = 0.6; // metres
-const HAZARD = 0.28; // rock radius worth avoiding: smaller ones pass under the wheels
-const WALL = 0.55; // rock radius never driven over, even when there is no other way
+const HAZARD = 0.17; // metres above the ground: lower rocks pass under the wheels
+const WALL = 0.3; // never driven over, even when there is no other way
 const LOOK_AROUND = [0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 1.9, -1.9]; // radians
 const MAX_DETOURS = 5; // turns on the spot per command before giving up
 export const HAZARD_RANGE = 8;
@@ -13,7 +13,7 @@ export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Curvature (1/m, positive = left), or null when every way is blocked. */
 function chooseArc(x, z, heading, goal, heightAt, rocks, hazard = HAZARD) {
   const distance = Math.hypot(goal.x - x, goal.z - z), look = Math.min(LOOK, distance);
-  const near = rocks.filter((r) => r.size > hazard && Math.hypot(r.x - goal.x, r.z - goal.z) > r.size + 1)
+  const near = rocks.filter((r) => r.top > hazard && Math.hypot(r.x - goal.x, r.z - goal.z) > r.size + 1)
     .map((r) => ({ ...r, now: Math.hypot(r.x - x, r.z - z) - r.size - 1.35 })); // 1.35: half the rover, with the wheels
   let best = null, bestCost = Infinity;
   for (const k of CURVATURES) {
