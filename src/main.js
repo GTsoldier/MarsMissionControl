@@ -1,58 +1,37 @@
-// Tappa 0 — scena vetrina.
-// Real Jezero terrain (HiRISE DTM from tools/prepare-dtm.py; ?dtm=0 or missing data -> procedural),
-// Martian sky, rocks, NASA rover model, cinematic post. Shots: ?shot=hero | dusk | day | orbit.
+// Mars Mission Control — tappa 1: real, navigable Jezero terrain.
+// HiRISE play area and surroundings (?dtm=0 or missing data -> procedural), Martian sky, rocks, NASA rover,
+// cinematic post, free camera. Shots: ?shot=hero | dusk | day | orbit.
 import * as THREE from 'three/webgpu';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createProceduralHeightfield, loadHeightfield } from './scene/heightfield.js';
-import { createTerrain, createHorizonRim } from './scene/terrain.js';
+import { SHOTS, HERO_SPOT, HERO_ROCKS, findCrest } from './shots.js';
+import { createProceduralField, loadHeightfield } from './scene/heightfield.js';
+import { createGroundTextures } from './scene/groundTextures.js';
+import { createGroundNodes } from './scene/groundNodes.js';
+import { createTerrain } from './scene/terrain.js';
 import { createMarsSky, sunVector } from './scene/sky.js';
-import { createRocks, createHeroRocks } from './scene/rocks.js';
+import { createLighting } from './scene/lighting.js';
+import { createRocks } from './scene/rocks.js';
 import { placeRoverOnTerrain } from './rover/rover.js';
 import { loadRover } from './rover/loadRover.js';
 import { createPipeline } from './post/pipeline.js';
-import { createPerfProbe, benchmark } from './debug/perf.js';
+import { ExplorerCamera } from './camera/explorer.js';
+import { createAdaptiveResolution } from './core/adaptiveResolution.js';
+import { createPerfProbe, benchmark, benchmarkMap } from './debug/perf.js';
 
 const params = new URLSearchParams(location.search);
 const shotName = params.get('shot') || 'hero';
-
-// Each shot = sun position + camera + grading. Tuned as "film stills", not debug views.
-const SHOTS = {
-  hero: {
-    sun: [6, 18], exposure: 1.0, fogDensity: 0.0011,
-    cam: [-6.4, 0.9, 7.6], target: [0.4, 1.5, 0], fov: 32,
-  },
-  dusk: {
-    sun: [2.5, 335], exposure: 1.2, fogDensity: 0.0014,
-    cam: [5.0, 0.7, 9.0], target: [-0.4, 1.9, -3], fov: 36,
-  },
-  day: {
-    sun: [38, 140], exposure: 0.85, fogDensity: 0.0009,
-    cam: [-11, 4.2, 12], target: [0, 0.9, 0], fov: 40,
-  },
-  orbit: {
-    sun: [12, 200], exposure: 1.0, fogDensity: 0.001,
-    cam: [-30, 14, 34], target: [0, 1, 0], fov: 45,
-  },
-};
 const shot = SHOTS[shotName] || SHOTS.hero;
 
-// Where to put the rover, per terrain. HiRISE crop (ESP_023524_1985, crater area A): south rim of the crater,
-// ~13 m above the floor centre. yaw (degrees, clockwise from above) turns every shot as a whole (camera, sun,
-// rover heading, hero rocks) around the rover so the compositions look across the crater.
-const HERO_SPOT = {
-  hirise: { x: 120, z: 108, radius: 25, yaw: -77 },
-  procedural: { x: 0, z: 0, radius: 30, yaw: 0 },
-};
-
-
 // Debug switches: ?perf=1 frame/GPU timing, ?post=0 skip post-processing, ?shadows=0 no sun shadows,
-// ?size=WxH fixed render size (e.g. 1920x1080), ?save=<name> capture (implies 1920x1080).
+// ?size=WxH fixed render size (e.g. 1920x1080), ?save=<name> capture (implies 1920x1080), ?adaptive=0.
 const perf = params.get('perf') === '1';
+const saveName = params.get('save');
+const fixedSize = saveName ? [1920, 1080] : params.get('size')?.split('x').map(Number);
+
 const renderer = new THREE.WebGPURenderer({
   antialias: false, forceWebGL: params.get('webgl') === '1', trackTimestamp: perf,
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(fixedSize ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.setSize(...(fixedSize ?? [window.innerWidth, window.innerHeight]), !fixedSize);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = shot.exposure;
 renderer.shadowMap.enabled = params.get('shadows') !== '0';
@@ -62,113 +41,54 @@ await renderer.init();
 console.info('backend', renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2');
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(shot.fov, window.innerWidth / window.innerHeight, 0.1, 20000);
+const aspect = fixedSize ? fixedSize[0] / fixedSize[1] : window.innerWidth / window.innerHeight;
+const camera = new THREE.PerspectiveCamera(shot.fov, aspect, 0.1, 90000);
 
-// Terrain source.
-let field = createProceduralHeightfield();
-// Real HiRISE terrain by default (falls back to procedural if public/data is missing); ?dtm=0 forces procedural.
+// Terrain data: real HiRISE by default, procedural if public/data is missing.
+const loadImage = async (url) => {
+  const t = await new THREE.TextureLoader().loadAsync(url);
+  t.flipY = false; // row 0 is north (-Z), matching heightmap rows
+  t.colorSpace = THREE.NoColorSpace; // used as data (brightness), not as a colour
+  t.anisotropy = 8;
+  return t;
+};
+let field, ortho = null, regionOrtho = null;
 if (params.get('dtm') !== '0') {
   try {
-    field = await loadHeightfield('/data');
+    [ortho, regionOrtho] = await Promise.all([loadImage('/data/ortho.jpg'), loadImage('/data/region-ortho.jpg')]);
+    field = await loadHeightfield('/data', ortho.image);
   } catch (err) {
-    console.warn('DTM not found, using procedural terrain', err);
+    console.warn('HiRISE data not found, using procedural terrain', err);
+    ortho = regionOrtho = null;
   }
 }
+field ??= createProceduralField();
+const textures = { ...createGroundTextures(field), ortho, regionOrtho };
+const ground = createGroundNodes(field, textures);
 
-// Sky and sun.
-const sky = createMarsSky();
-const spot = HERO_SPOT[field.source] ?? HERO_SPOT.procedural;
+// The whole shot (camera, sun, rover, hero rocks) is turned as one around the rover.
+const spot = HERO_SPOT[field.source];
 const yaw = THREE.MathUtils.degToRad(-spot.yaw); // three.js rotation.y is counter-clockwise from above
 const turn = (v) => v.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 const sunDir = sunVector(shot.sun[0], shot.sun[1] + spot.yaw);
-sky.sunDirection.value.copy(sunDir);
-scene.add(sky.mesh);
-
-const horizonColor = new THREE.Color().lerpColors(
-  sky.colors.horizonDay.value, sky.colors.horizonDusk.value,
-  THREE.MathUtils.smoothstep(0.45 - sunDir.y, 0, 0.43),
-);
-scene.fog = new THREE.FogExp2(horizonColor, shot.fogDensity);
-
-const sunElevation = shot.sun[0];
-const sun = new THREE.DirectionalLight(
-  new THREE.Color().lerpColors(new THREE.Color(0xffe4c8), new THREE.Color(0xf4f1ff), THREE.MathUtils.clamp(1 - sunElevation / 25, 0, 1)),
-  THREE.MathUtils.lerp(2.2, 4.2, THREE.MathUtils.clamp(sunElevation / 40, 0, 1)),
-);
-sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.0002;
-sun.shadow.normalBias = 0.02;
-sun.shadow.radius = 3;
-const sc = sun.shadow.camera;
-sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 400;
-scene.add(sun, sun.target);
-sun.position.copy(sunDir).multiplyScalar(200);
-
-// Sky fill: salmon from above, dark rust bounce from below.
-const hemi = new THREE.HemisphereLight(0xd59a72, 0x4a2618, sunElevation < 10 ? 0.75 : 1.0);
-scene.add(hemi);
-
-// Image-based lighting from the sky for believable reflections on metal and paint.
-try {
-  const skyScene = new THREE.Scene();
-  skyScene.add(sky.mesh.clone());
-  // Lit regolith below the horizon: without it, metal reflects a near-black lower hemisphere.
-  const groundGlow = new THREE.Color(0x9a6748).multiplyScalar(0.12 + 0.55 * Math.max(sunDir.y, 0));
-  const envGround = new THREE.Mesh(
-    new THREE.CircleGeometry(8000, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicNodeMaterial({ color: groundGlow, fog: false }),
-  );
-  envGround.position.y = -2;
-  skyScene.add(envGround);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(skyScene, 0, 1, 20000).texture;
-  scene.environmentIntensity = 0.35;
-} catch (err) {
-  console.warn('Environment map skipped', err);
-}
-
-// Find a crest near the spot: high ground with a gentle slope, so the rover reads against the sky.
-function findCrest(f, { x: cx, z: cz, radius }, step = 1.5) {
-  let best = { x: cx, z: cz, score: -Infinity };
-  for (let x = cx - radius; x <= cx + radius; x += step) {
-    for (let z = cz - radius; z <= cz + radius; z += step) {
-      const h = f.heightAt(x, z);
-      const gx = f.heightAt(x + 1.5, z) - f.heightAt(x - 1.5, z);
-      const gz = f.heightAt(x, z + 1.5) - f.heightAt(x, z - 1.5);
-      const score = h - Math.hypot(gx, gz) * 6 - Math.hypot(x - cx, z - cz) * 0.05;
-      if (score > best.score) best = { x, z, score };
-    }
-  }
-  return best;
-}
 const crest = findCrest(field, spot);
 
-// World.
-// HiRISE orthoimage drives terrain brightness on the real DTM (same crop as the heightmap).
-let ortho = null;
-if (field.source === 'hirise') {
-  try {
-    ortho = await new THREE.TextureLoader().loadAsync('/data/ortho.jpg');
-    ortho.flipY = false; // row 0 is north (-Z), matching heightmap rows
-    ortho.colorSpace = THREE.NoColorSpace; // used as data (brightness), not as a colour
-    ortho.anisotropy = 8;
-  } catch (err) {
-    console.warn('ortho.jpg not found, procedural terrain colours only', err);
-  }
-}
-scene.add(createTerrain(field, { center: [crest.x, crest.z], ortho }));
-const rim = createHorizonRim();
-rim.rotation.y = yaw; // keep the sun/horizon relationship of each shot
-scene.add(rim);
-scene.add(createRocks(field, { exclude: [[crest.x, crest.z, 3.2]], center: [crest.x, crest.z] }));
-scene.add(createHeroRocks(field, [
-  [-3.2, 3.4, 0.42, 0.4], [-4.6, 5.8, 0.24, 1.2], [2.6, 3.9, 0.3, 2.2], [-1.4, 6.4, 0.16, 0.7],
-  [4.8, -2.2, 0.7, 1.0], [-6.5, -3.5, 0.9, 2.8],
-].map(([x, z, sz, r]) => {
-  const v = turn(new THREE.Vector3(x, 0, z));
-  return [v.x + crest.x, v.z + crest.z, sz, r];
-})));
+const sky = createMarsSky();
+const lighting = createLighting(renderer, scene, {
+  sky, field, ground, sunDir, elevation: shot.sun[0], haze: shot.haze,
+});
+
+const terrain = createTerrain(field, ground, textures, { quality: Number(params.get('quality') ?? 170) });
+scene.add(terrain);
+
+const rocks = createRocks(field, {
+  exclude: [[crest.x, crest.z, 3.2]],
+  placed: HERO_ROCKS.map(([x, z, size, r]) => {
+    const v = turn(new THREE.Vector3(x, 0, z));
+    return [v.x + crest.x, v.z + crest.z, size, r];
+  }),
+});
+scene.add(rocks);
 
 // NASA model if public/models/Perseverance.glb exists, procedural stand-in otherwise.
 // ?roverRot=<radians> fixes the model's forward axis if it faces the wrong way.
@@ -180,30 +100,17 @@ console.info('rover', rover.userData.source);
 placeRoverOnTerrain(rover, field, crest.x, crest.z, 0.95 + yaw);
 scene.add(rover);
 
-// Shadow camera follows the rover so contact shadows stay crisp.
-sun.target.position.copy(rover.position);
-sun.position.copy(rover.position).addScaledVector(sunDir, 200);
-
-// Camera: positions are relative to the rover and to the local ground.
-// Debug override: ?cam=x,y,z&look=x,y,z (metres, relative to the rover).
-const vec = (s, d) => (s ? s.split(',').map(Number) : d);
-const t = turn(new THREE.Vector3(...vec(params.get('look'), shot.target))).add(rover.position);
-const c = turn(new THREE.Vector3(...vec(params.get('cam'), shot.cam))).add(rover.position);
-c.y = Math.max(c.y, field.heightAt(c.x, c.z) + 0.6);
-camera.position.copy(c);
-camera.lookAt(t);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.copy(t);
-controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI * 0.495;
-controls.minDistance = 2;
-controls.maxDistance = 400;
+// Opening camera, relative to the rover. Debug override: ?cam=x,y,z&look=x,y,z (metres).
+const vec = (s, d) => new THREE.Vector3(...(s ? s.split(',').map(Number) : d));
+const target = turn(vec(params.get('look'), shot.target)).add(rover.position);
+const position = turn(vec(params.get('cam'), shot.cam)).add(rover.position);
+position.y = Math.max(position.y, field.heightAt(position.x, position.z) + 0.6);
+const explorer = new ExplorerCamera(camera, renderer.domElement, field, { position, target });
 
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
 const { pipeline } = createPipeline(renderer, scene, camera, params.has('ao') ? { aoStrength: Number(params.get('ao')) } : {});
+const usePost = params.get('post') !== '0';
 
-const fixedSize = params.get('save') ? [1920, 1080] : params.get('size')?.split('x').map(Number);
 window.addEventListener('resize', () => {
   if (fixedSize) return;
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -211,34 +118,36 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ?capture=1 renders a few frames then stops, so headless screenshots don't fight the render loop.
-// ?save=<name> (dev server only) renders at 1920x1080 and writes shots/<name>.png for review.
-const capture = params.get('capture') === '1';
-const saveName = params.get('save');
-if (fixedSize) {
-  renderer.setPixelRatio(1);
-  renderer.setSize(fixedSize[0], fixedSize[1], false);
-  camera.aspect = fixedSize[0] / fixedSize[1];
-  camera.updateProjectionMatrix();
+// Everything that depends on the camera, then the draw.
+const forward = new THREE.Vector3(), focus = new THREE.Vector3();
+function renderFrame() {
+  sky.mesh.position.copy(camera.position);
+  camera.getWorldDirection(forward);
+  const reach = THREE.MathUtils.clamp(explorer.now.dist * 1.6, 40, 320);
+  focus.copy(camera.position).addScaledVector(forward.setY(0).normalize(), Math.min(explorer.now.dist, reach) * 0.8);
+  focus.y = field.coarseAt(focus.x, focus.z);
+  lighting.followShadows(focus, reach);
+  terrain.userData.update(camera);
+  rocks.userData.update(camera, renderer.domElement.height);
+  // Looking down from altitude there is no bright sky in frame: open up a little when the sun is low.
+  const high = THREE.MathUtils.smoothstep(explorer.altitude, 15, 160) * THREE.MathUtils.smoothstep(25 - shot.sun[0], 0, 15);
+  renderer.toneMappingExposure = shot.exposure * (1 + 0.55 * high);
+  if (usePost) pipeline.render(); else renderer.render(scene, camera);
 }
-const usePost = params.get('post') !== '0';
-const perfTick = perf ? createPerfProbe(renderer) : null;
 
 // One frame drawn outside setAnimationLoop (hidden tab, benchmark, capture). The node frame must advance as
 // Animation does, or frame-updated nodes (the post scene pass) are skipped.
 function drawFrame() {
   renderer._nodes.nodeFrame.update();
   renderer.info.frame = renderer._nodes.nodeFrame.frameId;
-  controls.update();
-  if (usePost) pipeline.render(); else renderer.render(scene, camera);
+  renderFrame();
 }
 
 // Dev capture: draws a few frames (temporal effects settle) and reads the canvas in the same task as the last
 // render, before it is presented. Works in a hidden tab, where requestAnimationFrame does not run.
 async function saveShot(name) {
-  // Let async pipeline compilation finish: objects whose pipelines are not ready are skipped in a frame.
-  await renderer.compileAsync(scene, camera);
-  for (let i = 0; i < 12; i++) {
+  window.__saved = null;
+  for (let i = 0; i < 8; i++) {
     drawFrame();
     await renderer.backend.device?.queue.onSubmittedWorkDone();
   }
@@ -248,20 +157,46 @@ async function saveShot(name) {
   window.__saved = name;
   console.info('saved shot', name);
 }
-if (import.meta.env.DEV) window.__capture = saveShot;
-if (perf) window.__bench = (n) => benchmark(renderer, drawFrame, n);
-if (saveName) saveShot(saveName);
 
-let frames = 0;
-renderer.setAnimationLoop(() => {
-  controls.update();
-  if (usePost) pipeline.render();
-  else renderer.render(scene, camera);
+if (import.meta.env.DEV) {
+  window.__capture = saveShot;
+  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting };
+}
+if (perf) {
+  window.__bench = (n) => benchmark(renderer, drawFrame, n);
+  window.__benchMap = (altitudes, n) => benchmarkMap(renderer, drawFrame, explorer, {
+    rover: [crest.x, crest.z], craterFloor: [0, 0], northEast: [700, -700], west: [-850, 100], south: [200, 850],
+  }, altitudes, n);
+}
+
+// ?capture=1 renders a few frames then stops, so headless screenshots don't fight the render loop.
+const capture = params.get('capture') === '1';
+const perfTick = perf ? createPerfProbe(renderer) : null;
+const adaptive = fixedSize || perf || params.get('adaptive') === '0' ? null : createAdaptiveResolution(renderer);
+let frames = 0, lastTime = 0;
+renderer.setAnimationLoop((time) => {
+  explorer.update((time - lastTime) / 1000);
+  lastTime = time;
+  adaptive?.tick(time);
+  renderFrame();
   perfTick?.();
   frames++;
   if (frames === (capture ? 6 : 8)) window.__ready = true;
+  if (capture && frames >= 6) renderer.setAnimationLoop(null);
 });
+if (saveName) saveShot(saveName);
 
-const label = document.getElementById('label');
 document.getElementById('credit-terrain')?.toggleAttribute('hidden', field.source !== 'hirise');
+const label = document.getElementById('label');
 if (label) label.textContent = `Jezero · ${field.source === 'hirise' ? 'HiRISE DTM' : 'terreno provvisorio'} · ${shotName}`;
+
+// Controls hint: shown at start, fades a few seconds after the user takes the camera.
+const help = document.getElementById('help');
+if (help && !fixedSize) {
+  help.hidden = false;
+  const timer = setInterval(() => {
+    if (!explorer.moved) return;
+    clearInterval(timer);
+    setTimeout(() => help.classList.add('seen'), 6000);
+  }, 500);
+}

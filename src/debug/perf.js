@@ -51,6 +51,8 @@ export function createPerfProbe(renderer, { warmup = 60, samples = 180 } = {}) {
  */
 export async function benchmark(renderer, render, n = 60) {
   const device = renderer.backend.device;
+  const loop = renderer.getAnimationLoop();
+  await renderer.setAnimationLoop(null); // the page's own frames would mix into the counters
   for (let i = 0; i < 10; i++) render(); // warm-up: pipelines compiled, caches filled
   if (device) await device.queue.onSubmittedWorkDone();
   const wall = [];
@@ -65,6 +67,16 @@ export async function benchmark(renderer, render, n = 60) {
       if (typeof ms === 'number' && ms > 0) gpu.push(ms);
     }
   }
+  // Cross-check that does not rely on timestamp queries: many frames queued back to back, one wait at the end.
+  let cpu = 0;
+  const t1 = performance.now();
+  for (let i = 0; i < n * 2; i++) { const c0 = performance.now(); render(); cpu += performance.now() - c0; }
+  if (device) await device.queue.onSubmittedWorkDone();
+  const throughputMs = +((performance.now() - t1) / (n * 2)).toFixed(2);
+  renderer.info.reset();
+  render();
+  const { triangles, drawCalls } = renderer.info.render;
+  renderer.setAnimationLoop(loop);
   const avg = (a) => +(a.reduce((t, v) => t + v, 0) / Math.max(a.length, 1)).toFixed(2);
   const p95 = (a) => +([...a].sort((x, y) => x - y)[Math.floor(a.length * 0.95)] ?? 0).toFixed(2);
   const c = renderer.domElement;
@@ -73,8 +85,29 @@ export async function benchmark(renderer, render, n = 60) {
     wallMs: { avg: avg(wall), p95: p95(wall) },
     fpsEquivalent: +(1000 / avg(wall)).toFixed(1),
     gpuMs: gpu.length ? { avg: avg(gpu), p95: p95(gpu) } : null,
-    // Last frame, all passes (scene, shadow map, post quads).
-    triangles: renderer.info.render.triangles,
-    drawCalls: renderer.info.render.drawCalls,
+    throughputMs,
+    cpuMs: +(cpu / (n * 2)).toFixed(2),
+    // One frame, all passes (scene, shadow map, post quads).
+    triangles, drawCalls,
   };
+}
+
+/**
+ * Map benchmark for closing a terrain stage: spots x altitudes, n frames each, GPU time and scene size.
+ * spots: { name: [x, z] }; altitudes in metres above ground. Exposed as window.__benchMap when ?perf=1.
+ */
+export async function benchmarkMap(renderer, render, explorer, spots, altitudes = [2, 50, 300], n = 20) {
+  const rows = [];
+  for (const [name, [x, z]] of Object.entries(spots)) {
+    for (const altitude of altitudes) {
+      const pitch = altitude < 10 ? 0.12 : altitude < 100 ? 0.4 : 0.75;
+      explorer.set({ x, z, lift: 0, yaw: 0.8, pitch, dist: altitude / Math.sin(pitch) });
+      const r = await benchmark(renderer, render, n);
+      rows.push({
+        name, altitude, camera: Math.round(explorer.altitude), gpu: r.gpuMs?.avg, p95: r.gpuMs?.p95, throughput: r.throughputMs, cpu: r.cpuMs,
+        Mtri: +(r.triangles / 1e6).toFixed(2), calls: r.drawCalls,
+      });
+    }
+  }
+  return rows;
 }

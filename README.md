@@ -2,7 +2,7 @@
 
 Sei il mission control di un rover nel cratere Jezero. Programmi i comandi, li invii, aspetti il ritardo e scopri se il rover ce l'ha fatta.
 
-Terreno reale da HiRISE (NASA/JPL/University of Arizona), fisica vera, energia solare, ciclo del sol.
+Terreno reale da HiRISE (NASA/JPL/University of Arizona), fisica vera, energia nucleare (MMRTG) e batterie, ciclo del sol.
 
 ## Avvio
 
@@ -15,9 +15,14 @@ Serve un browser con WebGPU (Chrome, Edge, Safari recenti); altrimenti si usa We
 
 ## Stato
 
-Tappa 0 (scena vetrina) completata: rover NASA sul bordo di un cratere di Jezero, terreno reale HiRISE, luce del tramonto.
+Tappa 1 (terreno navigabile): 2x2 km di Jezero a 1 m di risoluzione, camera libera, rocce, dintorni fino al bordo del cratere.
+Dentro la striscia HiRISE (circa 8x21 km) il rilievo è reale; il bordo del cratere all'orizzonte è ricostruito.
+
+Comandi: trascina per orbitare, tasto destro per spostare, rotella per lo zoom, WASD per muoverti, Q/E per ruotare,
+Maiusc per andare veloce, H per tornare al rover.
+
 Inquadrature: `?shot=hero`, `?shot=dusk`, `?shot=day`, `?shot=orbit`. Terreno procedurale: `?dtm=0`.
-Screenshot: `docs/screenshots/tappa0-*.jpg`.
+Screenshot: `docs/screenshots/tappa1-*.jpg`.
 
 Il piano completo è nel documento "Mars Mission Control — piano v1".
 

@@ -19,8 +19,8 @@ export function createMarsSky() {
   const horizonDusk = uniform(new THREE.Color(0x86563c));
   const aureoleColor = uniform(new THREE.Color(0x3a78d4));
 
-  const skyColor = Fn(() => {
-    const dir = normalize(positionLocal);
+  /** Sky radiance along dir (vec3). disc: 1 with the sun disc, 0 without. */
+  const radiance = Fn(([dir, disc01]) => {
     const up = clamp(dir.y, -0.2, 1.0);
     const sunElev = sunDirection.y;
 
@@ -48,7 +48,7 @@ export function createMarsSky() {
     const horizonGlow = mix(horizonDay, aureoleColor, dusk.mul(pow(near, 6.0))).mul(band);
 
     // Sun disc: smaller and paler than from Earth (Mars is 1.52 AU away).
-    const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0);
+    const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0).mul(disc01);
 
     const below = smoothstep(0.0, -0.15, dir.y);
     const color = base.add(warmGlow).add(blueGlow).add(horizonGlow).add(vec3(1.0, 0.98, 0.95).mul(disc));
@@ -56,15 +56,19 @@ export function createMarsSky() {
   });
 
   const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
-  mat.colorNode = skyColor();
+  mat.colorNode = radiance(normalize(positionLocal), float(1));
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), mat);
   mesh.scale.setScalar(9000);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1;
   mesh.name = 'sky';
 
+  /** Colour of the dusty air just above the horizon in the direction dir: what distant ground fades into. */
+  const hazeColor = (dir) => radiance(normalize(vec3(dir.x, max(dir.y, 0.015), dir.z)), float(0));
+
   return {
     mesh,
+    hazeColor,
     sunDirection,
     intensity,
     colors: { zenithDay, horizonDay, zenithDusk, horizonDusk, aureoleColor },

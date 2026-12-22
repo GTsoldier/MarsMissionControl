@@ -27,7 +27,7 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   const params = {
     aoStrength: uniform(opts.aoStrength ?? 0.75),
     bloomStrength: opts.bloomStrength ?? 0.14,
-    saturation: uniform(opts.saturation ?? 1.06),
+    saturation: uniform(opts.saturation ?? 0.98),
     contrast: uniform(opts.contrast ?? 1.08),
     lift: uniform(new THREE.Color(opts.lift ?? 0x0b0606)),
     gain: uniform(new THREE.Color(opts.gain ?? 0xfff3e6)),

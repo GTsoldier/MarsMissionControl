@@ -1,101 +1,127 @@
+// Terrain mesh: one small grid patch instanced over a quadtree (CDLOD, Strugar 2010). Patches double in size with
+// distance from the camera; heights come from the GPU textures, so vertices sit at fixed world positions and the
+// relief never swims. Before a patch hands over to the coarser level its odd vertices slide onto the even ones:
+// no cracks, no popping. Distance is 3D, so the finest levels disappear by themselves when the camera climbs.
 import * as THREE from 'three/webgpu';
-import { proceduralBump } from './bump.js';
 import {
-  vec3, float, color, mix, smoothstep, positionWorld, normalWorld, positionView, texture,
-  mx_fractal_noise_float, mx_noise_float,
+  Fn, attribute, vec2, vec3, uniform, positionGeometry, fract, smoothstep, distance, step as stepNode,
 } from 'three/tsl';
+import { createTerrainMaterial } from './terrainMaterial.js';
 
-/**
- * Terrain mesh with a radially compressed grid: vertex density is highest under the rover (center)
- * and falls off toward the tile edges, so close-ups stay smooth without a huge vertex count.
- * ortho: optional HiRISE orthoimage (grayscale, row 0 = -Z) covering the whole tile; it drives brightness.
- */
-export function createTerrain(field, { segments = 768, falloff = 2.4, center = [0, 0], ortho = null } = {}) {
-  const half = field.size / 2;
-  const [cx, cz] = center;
-  const geo = new THREE.PlaneGeometry(2, 2, segments, segments);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  // Each side of the center stretches to its own tile edge, so the grid still covers the whole tile.
-  const stretch = (t, c) => c + Math.sign(t) * Math.pow(Math.abs(t), falloff) * (t >= 0 ? half - c : half + c);
-  for (let i = 0; i < pos.count; i++) {
-    const x = stretch(pos.getX(i), cx);
-    const z = stretch(pos.getZ(i), cz);
-    pos.setXYZ(i, x, field.heightAt(x, z), z);
+const GRID = 16; // quads per patch side
+const LEVELS = 17;
+const FINEST_STEP = 0.125; // metres between vertices next to the camera
+const MAX_PATCHES = 8192;
+const ROOT = GRID * FINEST_STEP * 2 ** (LEVELS - 1); // side of the root patch: 131 km
+
+function patchGeometry() {
+  const verts = [], index = [];
+  for (let j = 0; j <= GRID; j++) for (let i = 0; i <= GRID; i++) verts.push(i, 0, j);
+  const row = GRID + 1;
+  for (let j = 0; j < GRID; j++) {
+    for (let i = 0; i < GRID; i++) {
+      const a = j * row + i;
+      index.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+    }
   }
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
-
-  // Physical material only to turn specular down: regolith is almost purely diffuse.
-  const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0, specularIntensity: 0.18 });
-  const p = positionWorld;
-
-  // Palette from rover imagery: bright oxidised dust, darker basaltic sand, grey-brown bedrock.
-  const dustLight = color(0xb98d6a);
-  const dust = color(0x9a6748);
-  const sandDark = color(0x5c4234);
-  const bedrock = color(0x6d5d52);
-
-  const broad = mx_fractal_noise_float(p.mul(0.012), 4, 2.0, 0.5).mul(0.5).add(0.5);
-  const mid = mx_fractal_noise_float(p.mul(0.09), 3, 2.0, 0.55).mul(0.5).add(0.5);
-  const fine = mx_noise_float(p.mul(2.7)).mul(0.5).add(0.5);
-  const slope = float(1).sub(normalWorld.y);
-
-  let col = mix(dust, dustLight, smoothstep(0.35, 0.75, broad));
-  col = mix(col, sandDark, smoothstep(0.55, 0.85, mid).mul(0.55));
-  col = mix(col, bedrock, smoothstep(0.08, 0.32, slope.add(mid.sub(0.5).mul(0.12))));
-  if (ortho) {
-    // Real albedo from HiRISE: dark = basaltic sand and ripple troughs, bright = light-toned bedrock and dust.
-    // The ortho also carries the orbital sun's shading, so contrast is softened to avoid double shading.
-    const o = texture(ortho, p.xz.div(field.size).add(0.5)).r;
-    const ol = smoothstep(0.05, 0.95, o).mul(0.9).add(0.05);
-    let real = mix(sandDark, dust, smoothstep(0.1, 0.55, ol));
-    real = mix(real, dustLight, smoothstep(0.5, 0.95, ol));
-    real = mix(real, bedrock, smoothstep(0.12, 0.35, slope).mul(0.5));
-    // Keep a little procedural variation for close range, where the ortho (1 m/texel) is soft.
-    col = mix(real, col, 0.15);
-  }
-  col = col.mul(fine.mul(0.16).add(0.92));
-  mat.colorNode = col;
-
-  // Micro relief: pebbles, crust and wind texture that the mesh cannot carry.
-  const h = mx_fractal_noise_float(p.mul(0.7), 4, 2.1, 0.5).mul(0.05)
-    .add(mx_noise_float(p.mul(vec3(5.0, 0, 1.8))).mul(0.006))
-    .add(mx_fractal_noise_float(p.mul(7.0), 2, 2.0, 0.5).mul(0.003));
-  // Fade micro relief with distance: beyond ~60 m it only aliases into sparkle.
-  const fade = smoothstep(70.0, 8.0, positionView.z.negate());
-  mat.normalNode = proceduralBump(h.mul(fade));
-
-  
-
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  mesh.castShadow = true;
-  mesh.name = 'terrain';
-  return mesh;
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(verts.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(index);
+  return geo;
 }
 
 /**
- * Far ring of low hills standing in for the Jezero crater rim, so the horizon has layered depth.
+ * quality: patch ring radius in vertex steps. Higher = denser mesh (about 1900 / quality pixels per step at 1080p).
+ * Call mesh.userData.update(camera) before each render.
  */
-export function createHorizonRim({ inner = 1600, outer = 5200, segments = 1024 } = {}) {
-  const geo = new THREE.RingGeometry(inner, outer, segments, 24);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const r = Math.hypot(x, z);
-    const a = Math.atan2(z, x);
-    const t = (r - inner) / (outer - inner);
-    const profile = Math.sin(Math.min(1, t * 1.4) * Math.PI) * (1 - t * 0.3);
-    const n = 0.55 + 0.45 * Math.sin(a * 7.0 + Math.sin(a * 3.1) * 2.0) * Math.sin(a * 13.0 + 1.7);
-    // Low-frequency jag only: higher frequencies alias on the ring grid into spiky vertices that show as dark specks.
-    const jag = Math.abs(Math.sin(a * 41.0 + t * 9.0)) * 0.12;
-    pos.setY(i, profile * (80 + 150 * n) * (1 + jag) - 30);
+export function createTerrain(field, ground, tex, { quality = 170 } = {}) {
+  const geo = patchGeometry();
+  const patches = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PATCHES * 4), 4);
+  patches.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('tile', patches);
+  geo.instanceCount = 0;
+
+  const eye = uniform(new THREE.Vector3());
+  const material = createTerrainMaterial(field, ground, tex);
+  material.positionNode = Fn(() => {
+    const tile = attribute('tile', 'vec4');
+    const step = tile.z.div(GRID).toVar();
+    const grid = positionGeometry.xz;
+    const p = tile.xy.add(grid.mul(step)).toVar();
+    // Morph from the real distance of the vertex: neighbours agree on shared vertices.
+    const d = distance(eye, vec3(p.x, ground.height(p, 0, 0), p.y));
+    const morph = smoothstep(0.7, 0.97, d.div(tile.w));
+    p.subAssign(vec2(fract(grid.mul(0.5)).mul(2)).mul(step).mul(morph));
+    const detail = smoothstep(75, 40, d);
+    return vec3(p.x, ground.height(p, stepNode(step, 0.9), detail), p.y);
+  })();
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.name = 'terrain';
+  mesh.frustumCulled = false; // culled per patch below
+  mesh.receiveShadow = true; // relief shadows come from sunShadow.js, so the terrain does not cast in the shadow map
+
+  const range = Array.from({ length: LEVELS }, (_, l) => quality * FINEST_STEP * 2 ** l);
+  const bounds = Array.from({ length: LEVELS }, () => new Map());
+  const frustum = new THREE.Frustum(), viewProj = new THREE.Matrix4();
+  const box = new THREE.Box3(), eyePos = new THREE.Vector3();
+  let count = 0;
+
+  // Height range of a patch, cached. Sampled on a 9x9 grid with a margin for what falls in between.
+  function heightRange(level, ix, iz, x, z, size) {
+    const key = (ix + 65536) * 131072 + iz + 65536;
+    let r = bounds[level].get(key);
+    if (!r) {
+      let lo = Infinity, hi = -Infinity;
+      for (let j = 0; j <= 8; j++) {
+        for (let i = 0; i <= 8; i++) {
+          const h = field.coarseAt(x + (i / 8) * size, z + (j / 8) * size);
+          if (h < lo) lo = h;
+          if (h > hi) hi = h;
+        }
+      }
+      const margin = 0.25 + Math.min(size * 0.04, 60);
+      r = [lo - margin, hi + margin];
+      if (bounds[level].size > 20000) bounds[level].clear();
+      bounds[level].set(key, r);
+    }
+    return r;
   }
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshPhysicalNodeMaterial({ color: 0x7d5440, roughness: 1, metalness: 0, specularIntensity: 0.1 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'horizon-rim';
+
+  function visit(level, ix, iz) {
+    const size = GRID * FINEST_STEP * 2 ** level;
+    const x = ix * size, z = iz * size;
+    const [lo, hi] = heightRange(level, ix, iz, x, z, size);
+    box.min.set(x, lo, z);
+    box.max.set(x + size, hi, z + size);
+    if (!frustum.intersectsBox(box)) return;
+    if (level > 0 && box.distanceToPoint(eyePos) < range[level - 1]) {
+      visit(level - 1, ix * 2, iz * 2);
+      visit(level - 1, ix * 2 + 1, iz * 2);
+      visit(level - 1, ix * 2, iz * 2 + 1);
+      visit(level - 1, ix * 2 + 1, iz * 2 + 1);
+      return;
+    }
+    if (count >= MAX_PATCHES) return;
+    const o = count++ * 4, a = patches.array;
+    a[o] = x; a[o + 1] = z; a[o + 2] = size; a[o + 3] = range[level];
+  }
+
+  mesh.userData.update = (camera) => {
+    camera.updateMatrixWorld();
+    eyePos.setFromMatrixPosition(camera.matrixWorld);
+    eye.value.copy(eyePos);
+    viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(viewProj, camera.coordinateSystem, camera.reversedDepth);
+    count = 0;
+    for (let j = -1; j <= 0; j++) for (let i = -1; i <= 0; i++) visit(LEVELS - 1, i, j);
+    geo.instanceCount = count;
+    patches.clearUpdateRanges();
+    patches.addUpdateRange(0, count * 4);
+    patches.needsUpdate = true;
+  };
+  mesh.userData.patchCount = () => count;
+  mesh.userData.extent = ROOT;
   return mesh;
 }
