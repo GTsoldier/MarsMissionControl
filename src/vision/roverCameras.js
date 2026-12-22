@@ -201,7 +201,7 @@ export function createRoverCameras({ renderer, scene, rover, sim, field, rocks, 
     return shot;
   }
 
-  /** kind: 'navcam' or 'panorama'. info: { sol, hour } for the stamp. */
+  /** kind: 'navcam' or 'panorama'. info: { sol, hour } for the stamp; sight: part of the usual range, in dusty air. */
   function shoot(kind, info) {
     const c = CAMERAS[kind], [stepX, stepY] = c.step, w = Math.round(stepX * c.density), h = Math.round(stepY * c.density);
     const tall = stepY + 2 * c.jitter;
@@ -221,7 +221,7 @@ export function createRoverCameras({ renderer, scene, rover, sim, field, rocks, 
         });
       }
     });
-    return begin(kind, c.columns * w, c.rows.length * h + 4 * margin, tiles, PHOTOS[kind].reach, { ...info, label: c.label, span: c.columns * stepX });
+    return begin(kind, c.columns * w, c.rows.length * h + 4 * margin, tiles, PHOTOS[kind].reach * (info.sight ?? 1), { ...info, label: c.label, span: c.columns * stepX });
   }
 
   /** Front and rear hazard cameras: taken at the end of every plan. Returns the two pictures. */

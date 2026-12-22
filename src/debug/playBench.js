@@ -79,6 +79,30 @@ export async function play(mmc, id, { how = 'safe', reach = 80, photos = ['navca
   return { log, outcome: mission.outcome };
 }
 
+/** Mission 3 with one list of steps per sol: 'goal' along the straight line, 'safe' along the suggested way, 'half', or a command. */
+export async function storm(mmc, plans) {
+  const { mission } = mmc, log = [];
+  mission.begin('storm');
+  await mission.survey.shot.ready;
+  for (const steps of plans) {
+    mission.openPlanning();
+    await until(mmc, 'plan');
+    const { goal } = mission, at = { ...mmc.sim.state.position };
+    for (const step of steps) {
+      const [name, mode = 'visual'] = typeof step === 'string' ? step.split(' ') : [];
+      mission.driveMode = mode;
+      if (name === 'goal') mission.add({ type: 'drive', mode, x: goal.x, z: goal.z });
+      else if (name === 'half') mission.add({ type: 'drive', mode, x: (at.x + goal.x) / 2, z: (at.z + goal.z) / 2 });
+      else if (name === 'safe') mission.followSuggestion();
+      else mission.add(step);
+    }
+    const f = mission.forecast, r = await run(mmc), { report } = mission;
+    log.push({ expected: f.problem?.reason ?? 'ok', finish: [+f.finish.toFixed(1), +mission.sequencer.history.at(-1).hour.toFixed(1)], ...r, notes: report.entries.map((e) => e.note ?? '-').join(' '), aboard: report.aboard, drilled: report.drilled, loss: report.loss });
+    if (report.complete || report.loss) { mission.finish(); break; }
+  }
+  return { log, outcome: mission.outcome && { stars: mission.outcome.stars, loss: mission.outcome.loss, sols: mission.outcome.sols } };
+}
+
 /** From the start of the endless mission to the plan of the second sol. */
 export async function firstSol(mmc) {
   mmc.mission.begin('explore');

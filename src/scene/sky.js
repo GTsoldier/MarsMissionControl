@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, uniform, vec3, float, mix, smoothstep, pow, max, exp, clamp, positionLocal, normalize, floor, hash, dot,
+  Fn, If, uniform, vec3, float, mix, smoothstep, pow, max, exp, clamp, positionLocal, normalize, floor, hash, dot, mx_noise_float,
 } from 'three/tsl';
 
 /**
@@ -14,6 +14,9 @@ export function createMarsSky() {
   const intensity = uniform(1.0);
   const night = uniform(0); // 0 day, 1 full night: stars
   const starFrame = uniform(new THREE.Matrix3()); // turns with the sky
+
+  // The dust storm: how near, 0..1, and how deep in it, 0..1; where it comes from.
+  const storm = { near: uniform(0), inside: uniform(0), wind: uniform(0), from: uniform(new THREE.Vector3(0, 0, -1)), dust: uniform(new THREE.Color(0x9a5a30)) };
 
   const zenithDay = uniform(new THREE.Color(0x8e5f42));
   const horizonDay = uniform(new THREE.Color(0xd9a77c));
@@ -50,11 +53,20 @@ export function createMarsSky() {
     const horizonGlow = mix(horizonDay, aureoleColor, dusk.mul(pow(near, 6.0))).mul(band);
 
     // Sun disc: smaller and paler than from Earth (Mars is 1.52 AU away).
-    const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0).mul(disc01);
+    const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0).mul(disc01).mul(float(1).sub(storm.near.mul(0.8))).mul(float(1).sub(storm.inside));
 
     const below = smoothstep(0.0, -0.15, dir.y);
     const color = base.add(warmGlow).add(blueGlow).add(horizonGlow).add(vec3(1.0, 0.98, 0.95).mul(disc));
-    return mix(color, horizonDusk.mul(0.5), below).mul(intensity);
+    const clearSky = mix(color, horizonDusk.mul(0.5), below).toVar();
+    // Ahead of the storm the sky turns brown and dark, most on its side; inside there is only dust, lighter toward the sun.
+    const toward = smoothstep(-0.5, 0.9, dir.dot(storm.from)), veil = storm.near.mul(toward.mul(0.45).add(0.4));
+    const brown = clearSky.mul(vec3(0.72, 0.5, 0.34)).mul(float(1).sub(toward.mul(0.35)));
+    const thick = storm.dust.mul(max(up, 0).mul(0.35).add(0.3).add(pow(near, 3.0).mul(0.25))).toVar();
+    If(storm.inside.greaterThan(0), () => { // gusts
+      const p = dir.mul(vec3(2.2, 5, 2.2)).add(vec3(storm.wind.mul(0.45), storm.wind.mul(0.1), storm.wind.mul(0.2)));
+      thick.mulAssign(mx_noise_float(p).mul(0.3).add(mx_noise_float(p.mul(2.7)).mul(0.16)).add(1));
+    });
+    return mix(mix(clearSky, brown, veil), thick, storm.inside).mul(intensity);
   });
 
   /** Stars: at most one per cell of a grid on the unit sphere. The dust hides them near the horizon. */
@@ -90,6 +102,7 @@ export function createMarsSky() {
     intensity,
     night,
     starFrame,
+    storm,
     colors: { zenithDay, horizonDay, zenithDusk, horizonDusk, aureoleColor },
   };
 }

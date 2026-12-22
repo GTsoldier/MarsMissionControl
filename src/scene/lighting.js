@@ -5,6 +5,7 @@ import { SKY_AXIS, skyTurn } from '../sim/sol.js';
 import { computeSunShadows } from './sunShadow.js';
 import { shadowTexture, sunPathTexture } from './groundTextures.js';
 import { softShadow } from './softShadow.js';
+import { STORM_FROM, STORM_HEIGHT } from '../sim/storm.js';
 
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
 const HIGH_SUN = new THREE.Color(0xffe4c8), LOW_SUN = new THREE.Color(0xf4f1ff), Y = new THREE.Vector3(0, 1, 0);
@@ -29,7 +30,7 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
   scene.fogNode = fog(sky.hazeColor(normalize(ray)), float(1).sub(clear));
 
   const sun = new THREE.DirectionalLight(0xffffff, 1), warm = new THREE.Color();
-  const radiance = uniform(new THREE.Vector3());
+  const radiance = uniform(new THREE.Vector3()), open = uniform(new THREE.Vector3()); // sunlight here, and above the storm
   const hour = uniform(12);
 
   // The light itself is dimmed where the relief hides the sun, so ground, rocks and rover all agree.
@@ -94,6 +95,24 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
     sun.position.copy(centre).addScaledVector(sunDir, 200 + r * 2);
   }
 
+  let storm = null, stormy = 0; // stormy: what the reflections were made with
+  /** Sunlight left by the storm: the front hides the sun behind it, and dust high up veils it everywhere. */
+  function sunLeft(direction, elevation) {
+    if (!storm) return 1;
+    const flat = Math.hypot(direction.x, direction.z) || 1, toward = (direction.x * STORM_FROM.x + direction.z * STORM_FROM.z) / flat;
+    const top = THREE.MathUtils.radToDeg(Math.atan2(STORM_HEIGHT * 0.95, storm.distance)), side = THREE.MathUtils.smoothstep(toward, 0, 0.6);
+    return (1 - side * (1 - THREE.MathUtils.smoothstep(elevation, top - 4, top + 6))) * (1 - 0.5 * storm.near) * (1 - storm.inside) ** 2;
+  }
+
+  /** The dust storm, from stormAt(), or null. Takes effect at the next setSun(). */
+  function setStorm(next) {
+    storm = next;
+    sky.storm.near.value = storm?.near ?? 0;
+    sky.storm.inside.value = storm?.inside ?? 0;
+    sky.storm.from.value.set(STORM_FROM.x, 0.12, STORM_FROM.z).normalize();
+    amount.value = haze * (1 + 1.6 * (storm?.near ?? 0)) * (1 + 70 * (storm?.inside ?? 0) ** 2);
+  }
+
   /** Moves the sun. Below the horizon everything dims to a dark, readable night. */
   function setSun(direction, elevation, time = 12) {
     const day = THREE.MathUtils.smoothstep(elevation, -16, 1), direct = THREE.MathUtils.smoothstep(elevation, -2, 1), high = clamp(elevation / 40, 0, 1);
@@ -103,14 +122,18 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
     sky.starFrame.value.setFromMatrix4(spin.makeRotationAxis(AXIS, skyTurn(time)));
     hour.value = time;
     warm.lerpColors(LOW_SUN, HIGH_SUN, clamp(elevation / 25, 0, 1));
-    radiance.value.set(warm.r, warm.g, warm.b).multiplyScalar(lerp(2.2, 4.2, high) * direct);
-    hemi.intensity = lerp(0.85, 1, clamp((elevation - 8) / 6, 0, 1)) * lerp(0.14, 1, day);
+    open.value.set(warm.r, warm.g, warm.b).multiplyScalar(lerp(2.2, 4.2, high) * direct);
+    radiance.value.copy(open.value).multiplyScalar(sunLeft(direction, elevation));
+    const dim = (1 - 0.22 * (storm?.near ?? 0)) * (1 - 0.35 * (storm?.inside ?? 0));
+    hemi.intensity = dim * lerp(0.85, 1, clamp((elevation - 8) / 6, 0, 1)) * lerp(0.14, 1, day);
     glow.value.set(0x9a6748).multiplyScalar((0.12 + 0.55 * Math.max(direction.y, 0)) * lerp(0.08, 1, day));
     // Shadows keep a sun just above the horizon: by then it gives no light.
     sunDir.set(direction.x, Math.max(direction.y, 0.03), direction.z).normalize();
     right.crossVectors(Y, sunDir).normalize();
     up.crossVectors(sunDir, right);
-    if (!reflected || reflected.angleTo(direction) > 0.03) {
+    const heavy = (storm?.near ?? 0) + (storm?.inside ?? 0);
+    if (!reflected || reflected.angleTo(direction) > 0.03 || Math.abs(heavy - stormy) > 0.08) {
+      stormy = heavy;
       reflections = pmrem.fromScene(skyScene, 0, 1, 20000, { renderTarget: reflections });
       scene.environment = reflections.texture;
       reflected = direction.clone();
@@ -119,5 +142,5 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
   scene.environmentIntensity = 0.35;
   setSun(sunDir, elevation);
 
-  return { sky: sky.mesh, sun, hemi, haze: amount, followShadows, setSun, direction: sunDir };
+  return { sky: sky.mesh, sun, hemi, haze: amount, open, followShadows, setSun, setStorm, direction: sunDir };
 }

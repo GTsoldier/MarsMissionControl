@@ -4,12 +4,13 @@
 import { soilAt, SINK_DRAG } from './soil.js';
 import { DAY_END } from './sol.js';
 import {
-  CUTOFF, LOADS, PHOTOS, WARM, copySystems, drivePower, level, nextPass, pass, sleepUntil, store, stored, transmit,
+  CUTOFF, LOADS, PHOTOS, SAMPLE, WARM, copySystems, drivePower, level, nextPass, pass, sleepUntil, store, stored, transmit,
 } from './systems.js';
 import { MAX_SPEED, TIP_ANGLE } from './roverSim.js';
 import { DRIVE_MODES, TURN_RATE, ARRIVED, onLine, passLegs, pursuit, goesBackwards } from './commands.js';
 import { createHits, rockAhead, wearOut, wheelSpeed } from './rockHits.js';
 import { findWay, HAZARD_RANGE, wrap } from './autonav.js';
+import { SWING, armStops, inTheWay, reachRock } from './arm.js';
 
 const DS = 0.25; // metres of wheel travel per sample
 const DEG = 180 / Math.PI;
@@ -51,8 +52,8 @@ export function createForecaster({ field, rocks, knowledge, geometry, route = nu
     };
   }
 
-  /** systems: state of the rover when the plan starts; left untouched. */
-  function run(commands, start, now) {
+  /** now: state of the rover when the plan starts; left untouched. target: the rock to sample. */
+  function run(commands, start, now, target = null) {
     const systems = copySystems(now), history = [{ hour: systems.hour, level: level(systems) }];
     let { x, z, heading } = start, time = 0, travelled = 0, sink = 0, problem = null, rock = null;
     const hits = createHits(hubs);
@@ -107,6 +108,21 @@ export function createForecaster({ field, rocks, knowledge, geometry, route = nu
           if (stored(systems) > 0) result.note = 'partial';
         }
       }
+      if (!problem && command.type === 'sample') {
+        const spot = target && reachRock(rocks, target, x, z, heading);
+        result.note = armStops(spot, pose(x, z, heading, seenRocks(x, z, 2.5)).tilt, systems);
+        if (!result.note) {
+          result.heat = Math.max(0, SAMPLE.warm - systems.temperature) * 60;
+          spend(index, result.heat, LOADS.heat, { heater: true });
+          if (Math.abs(spot.turn) >= SWING) {
+            spend(index, Math.abs(spot.turn) / TURN_RATE + STEER_TIME, LOADS.turn, moving);
+            heading = wrap(heading + spot.turn);
+            sample(pose(x, z, heading, seenRocks(x, z, 2.5)), 0, result);
+          }
+          spend(index, SAMPLE.minutes * 60, LOADS.sample);
+          if (!problem) { store(systems, 'sample', x, z); systems.sampled = true; }
+        }
+      }
       if (!problem && command.type === 'turn') {
         spend(index, Math.abs(command.angle) / TURN_RATE + STEER_TIME, LOADS.turn, moving);
         heading = wrap(heading + command.angle);
@@ -149,8 +165,8 @@ export function createForecaster({ field, rocks, knowledge, geometry, route = nu
           }
           heading = wrap(heading + k * DS);
           if (i % 2 === 0) wearOut(systems, hits(list, x, z, heading, command.mode !== 'blind'));
-          if (command.mode === 'visual' && rockAhead(list, x, z, heading, dir, d)) { problem = { index, reason: 'rock', x, z }; break; }
-          if (command.mode === 'visual' && !rock && rockAhead(list, x, z, heading, dir, d, 0.35)) rock = { index, x, z };
+          if (command.mode === 'visual' && rockAhead(inTheWay(list, target, { x, z }, command), x, z, heading, dir, d)) { problem = { index, reason: 'rock', x, z }; break; }
+          if (command.mode === 'visual' && !rock && rockAhead(inTheWay(list, target, { x, z }, command), x, z, heading, dir, d, 0.35)) rock = { index, x, z };
           const speed = MAX_SPEED * mode.speed * wheelSpeed(systems);
           const p = pose(x, z, heading, list);
           // Traction needed on this slope, and the slip that gives it.
@@ -189,7 +205,7 @@ export function createForecaster({ field, rocks, knowledge, geometry, route = nu
     while (systems.hour < DAY_END - 1e-6) { sleepUntil(systems, Math.min(DAY_END, systems.hour + 0.5)); history.push({ hour: systems.hour, level: level(systems) }); }
     const total = path.length - 1;
     return {
-      path, results, duration: time, travelled, problem, rock, history, finish, dusk: level(systems), memory: systems.memory, wear: systems.wear,
+      path, results, duration: time, travelled, problem, rock, history, finish, dusk: level(systems), memory: systems.memory, sampled: !!systems.sampled, wear: systems.wear,
       end: path[path.length - 1],
       maxTilt: Math.max(0, ...results.map((r) => r.maxTilt)),
       maxSlip: Math.max(0, ...results.map((r) => r.maxSlip)),

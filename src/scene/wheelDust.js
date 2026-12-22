@@ -35,6 +35,16 @@ export function createWheelDust(field) {
   let next = 0;
   const owed = new Float32Array(6);
 
+  /** One puff of rock powder from the drill. */
+  mesh.userData.powder = ({ x, y, z }, normal) => {
+    const p = puffs[next], jitter = () => Math.random() - 0.5;
+    next = (next + 1) % COUNT;
+    Object.assign(p, {
+      x: x + normal.x * 0.05, y, z: z + normal.z * 0.05, vx: normal.x * 0.12 + jitter() * 0.16 + 0.05, vy: 0.02 + Math.random() * 0.08, vz: normal.z * 0.12 + jitter() * 0.16,
+      size: 0.03 + Math.random() * 0.04, age: 0, life: 0.7 + Math.random() * 0.7, dense: 0.13,
+    });
+  };
+
   mesh.userData.update = (sim, dt, timeScale) => {
     sim.wheels.forEach((w, i) => {
       if (!w.touching || !w.hubWorld || w.soil.grip > 0.8 || sim.parked) return;

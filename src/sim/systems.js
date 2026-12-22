@@ -14,12 +14,14 @@ export const START_LEVEL = 0.7;
 export const WARM = -50; // Celsius the motors need before they may turn
 export const MEMORY = 800; // Mbit
 /** W while doing each thing, computer included. Driving adds the work against slope and soil. */
-export const LOADS = { sleep: 70, blind: 850, visual: 720, auto: 680, turn: 700, heat: 500, navcam: 300, panorama: 320, relay: 260 };
+export const LOADS = { sleep: 70, blind: 850, visual: 720, auto: 680, turn: 700, heat: 500, navcam: 300, panorama: 320, relay: 260, sample: 380 };
 /** minutes: time taken; size: Mbit; reach: metres within which the ground is resolved, where it is in sight. */
 export const PHOTOS = {
   navcam: { minutes: 5, size: 60, reach: 45 },
   panorama: { minutes: 30, size: 260, reach: 90 },
 };
+/** The arm: abrade, drill and analyse one rock. size: Mbit of data; tilt: steepest ground it works on; warm: its own limit. */
+export const SAMPLE = { minutes: 90, size: 360, tilt: 15, warm: -30 };
 const HEATING = 1 / 60; // degrees per second
 const COOLING = 2 * 3600; // seconds for the motors to follow the air
 const MOTOR_EFFICIENCY = 0.3;
@@ -60,9 +62,9 @@ export function newSol(s, sol) {
 /** Extra W for driving. need: traction over weight (slope, rolling resistance); rim: wheel speed in m/s. */
 export const drivePower = (need, rim) => (MASS * GRAVITY * Math.max(0, need) * Math.abs(rim)) / MOTOR_EFFICIENCY;
 
-/** Takes a picture if there is room for it, and returns it. */
+/** Stores a picture, or the data of the sample, if there is room for it, and returns it. */
 export function store(s, kind, x, z) {
-  const { size } = PHOTOS[kind];
+  const { size } = PHOTOS[kind] ?? SAMPLE;
   if (stored(s) + size > MEMORY) return null;
   const photo = { kind, x, z, size, sent: 0, sol: s.sol, hour: s.hour };
   s.memory.push(photo);

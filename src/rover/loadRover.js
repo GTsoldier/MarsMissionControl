@@ -8,6 +8,7 @@ import {
 import { createRover } from './rover.js';
 import { createRig } from './rig.js';
 import { mergeParts } from './mergeParts.js';
+import { createArm } from './arm.js';
 
 // Real Perseverance length is about 3 m; the NASA model's units and axes are normalised to that.
 const ROVER_LENGTH = 3.0;
@@ -131,7 +132,8 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   const head = model.getObjectByName('top');
   const cameraHead = head && new THREE.Box3().setFromObject(head).getCenter(new THREE.Vector3());
   // Only with the rig, which has already taken the wheels and the suspension apart.
-  const merged = rig && dust ? mergeParts(model, (side) => new THREE.MeshStandardMaterial({ name: 'plain', side })) : null;
+  const arm = rig && dust ? createArm(model) : null;
+  const merged = rig && dust ? mergeParts(model, (side) => new THREE.MeshStandardMaterial({ name: 'plain', side }), arm?.carrier) : null;
 
   // The six wheels are one subtree: bare aluminium with titanium spokes, heavily dusted from driving.
   // The model's dark anodised tread reads as black rubber under a dim sky, so it is lightened there.
@@ -163,19 +165,22 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   rover.add(model);
   rover.userData.source = 'nasa';
   rover.userData.rig = rig;
+  rover.userData.arm = arm;
   rover.userData.head = cameraHead;
   if (merged) console.info(`rover parts: ${merged.from} drawn as ${merged.to}`);
   rover.userData.meshCount = cache.size;
   return rover;
 }
 
-/** Move the rendered rover to where the simulation has it. */
-export function updateRover(rover, sim) {
-  const { rig, wheels } = rover.userData;
-  rover.position.copy(sim.body.translation());
+/** Move the rendered rover to where the simulation has it. work: what the arm is doing (Sequencer.work). */
+export function updateRover(rover, sim, work = null) {
+  const { rig, arm, wheels } = rover.userData;
+  rover.position.copy(sim.at);
   rover.quaternion.copy(sim.body.rotation());
   rover.updateMatrix();
   toRover.value.copy(rover.matrix).invert();
+  if (work) rover.updateMatrixWorld(true);
+  arm?.pose(work);
   if (rig) rig.pose(sim);
   else wheels?.forEach((w, i) => { w.rotation.x = sim.wheels[i].spin; }); // procedural stand-in
 }

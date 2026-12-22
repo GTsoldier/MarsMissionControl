@@ -21,9 +21,10 @@ export const MODES = {
   auto: { name: 'Autonoma', hint: 'La più lenta. Segue la mappa dei rischi e aggira da sola ciò che incontra, ma può fermarsi.' },
 };
 
-export const PHOTO_NAMES = { navcam: 'Foto Navcam', panorama: 'Panorama', hazcam: 'Hazcam' };
+export const PHOTO_NAMES = { navcam: 'Foto Navcam', panorama: 'Panorama', hazcam: 'Hazcam', sample: 'Dati del campione' };
 /** Why a command did nothing. */
-export const NOTES = { memory: 'memoria piena, foto persa', nopass: 'nessun passaggio rimasto', partial: 'invio parziale' };
+export const NOTES = { memory: 'memoria piena, foto persa', nopass: 'nessun passaggio rimasto', partial: 'invio parziale',
+  reach: 'roccia fuori portata', slope: 'terreno troppo inclinato', again: 'già prelevato' };
 
 /** What stopped the rover, and what to do about it. */
 export const FAILURES = {
@@ -40,6 +41,7 @@ export const FAILURES = {
 export const BRIEFINGS = {
   first: ['Il rover è appena arrivato su Marte e non puoi guidarlo in diretta: un comando impiega più di dieci minuti. Prepara un piano, invialo, leggi com’è andata.', 'La strada fino al masso è già stata fotografata durante la discesa. Qui puoi sbagliare: è una prova.'],
   crest: ['Dall’orbita la strada diritta sembra buona. Ma da lassù la sabbia soffice e le rocce piccole non si vedono.', 'Perdi se il rover si insabbia, si ribalta o va in safe mode.'],
+  storm: ['Una tempesta di polvere arriva da nord. L’ultimo orbiter passa alle 14:20 del sol 3: dopo, nessuno può più ricevere i dati.', 'Il braccio lavora solo accanto alla roccia. Guida lunga e campione nello stesso sol scaricano la batteria.', 'Perdi se i dati non arrivano a Terra in tempo, o se il rover si insabbia o si ribalta.'],
   explore: ['Un masso dopo l’altro, sempre più lontano, su terreno che nessuno ha mai visto da vicino. Finisce solo se il rover si ribalta.'],
 };
 /** Why a mission is lost. */
@@ -47,6 +49,7 @@ export const LOSSES = {
   rolled: { title: 'Rover ribaltato: missione finita', advice: 'Oltre 30° di pendenza laterale si rovescia, e da Terra non si può raddrizzare.' },
   stuck: { title: 'Rover insabbiato: missione finita', advice: 'La sabbia scura è una trappola: fotografala prima e giraci attorno.' },
   safe: { title: 'Safe mode: missione finita', advice: 'La batteria è scesa troppo. Dividi la strada in tappe più corte e lascia riposare il rover.' },
+  storm: { title: 'La tempesta è arrivata prima dei dati', advice: 'Il campione conta solo quando è a Terra. Arriva al masso il primo sol, preleva la mattina del secondo e tieni libera la memoria.' },
   late: { title: 'I sol sono finiti', advice: 'Il rover non è arrivato in tempo. Servono circa 80 m al sol: usa ogni finestra.' },
 };
 export const FORECAST_PROBLEMS = {
@@ -58,6 +61,7 @@ export const commandName = (c) => {
   if (c.type === 'drive') return `Guida ${MODES[c.mode].name.toLowerCase()}`;
   if (c.type === 'turn') return `Ruota ${degrees(c.angle)} ${c.angle > 0 ? 'a sinistra' : 'a destra'}`;
   if (c.type === 'photo') return PHOTO_NAMES[c.kind];
-  if (c.type === 'relay') return 'Trasmetti le foto';
+  if (c.type === 'relay') return 'Trasmetti i dati';
+  if (c.type === 'sample') return 'Campione';
   return `Attendi ${hours(c.minutes * 60)}`;
 };

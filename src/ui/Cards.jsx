@@ -58,7 +58,7 @@ export function Resting({ mission }) {
   );
 }
 
-const ACTIVITIES = { heat: 'Scalda i motori', wait: 'Dorme e ricarica', photo: 'Scatta', relay: 'Trasmette all’orbiter' };
+const ACTIVITIES = { heat: 'Scalda i motori', wait: 'Dorme e ricarica', photo: 'Scatta', relay: 'Trasmette all’orbiter', sample: 'Il braccio lavora sulla roccia' };
 
 const TimeScale = ({ session }) => (
   <div className="segments">
@@ -98,6 +98,17 @@ function Onward({ mission, next }) {
   );
 }
 
+/** The report of a mission with a sample: [title, text], or null when what matters is the drive. */
+function sampleNews(mission, r) {
+  if (!mission.def.sample || r.lost || (r.failure && !r.drilled)) return null;
+  const refused = r.entries.find((e) => e.type === 'sample' && e.note);
+  if (r.complete) return ['I dati del campione sono a Terra', `Arrivati al sol ${r.sol}, prima della tempesta. ${r.aboard ? 'Qualche foto è rimasta a bordo.' : 'A bordo non è rimasto nulla.'}`];
+  if (r.loss === 'storm') return ['I dati non sono arrivati in tempo', `${r.waiting ? 'Il campione è a bordo, ma ' : ''}${r.safe ? 'il prossimo sol è perso in safe mode e poi ' : ''}la tempesta chiude le comunicazioni.`.replace(/^./, (c) => c.toUpperCase())];
+  if (r.waiting) return ['Campione prelevato', 'I dati sono ancora a bordo, dietro le foto scattate prima. Usa “Trasmetti” a ogni passaggio.'];
+  if (refused) return ['Il campione non è riuscito', `${NOTES[refused.note][0].toUpperCase()}${NOTES[refused.note].slice(1)}. Il braccio lavora con la roccia a meno di 2 m, su terreno quasi piano.`];
+  return r.reached ? ['Il rover è accanto alla roccia', 'Ora il braccio può lavorare: aggiungi “Campione” e poi “Trasmetti”.'] : null;
+}
+
 export function Report({ mission, session }) {
   const r = mission.report;
   if (r.missed) {
@@ -112,9 +123,9 @@ export function Report({ mission, session }) {
   }
   const next = mission.sol + (r.safe ? 2 : 1);
   const f = r.failure ? FAILURES[r.failure.reason] : r.reached ? null : r.stuck ? FAILURES.stuck : r.miss > 3 ? FAILURES.astray : null;
-  const { def } = mission, tone = r.lost ? 'bad' : r.reached ? 'good' : f ? 'warn' : '';
-  const title = r.complete && def.photo ? 'Il panorama è arrivato a Terra' : r.reached ? `Obiettivo raggiunto al sol ${r.sol}` : f ? f.title : 'Piano completato';
-  const text = r.lost ? (def.forgiving ? 'In una missione vera sarebbe finita qui. In questa prova il rover torna dov’era al mattino.' : f.advice)
+  const { def } = mission, news = sampleNews(mission, r), tone = r.lost || r.loss ? 'bad' : news ? (r.complete || r.waiting || !r.entries.some((e) => e.type === 'sample' && e.note) ? 'good' : 'warn') : r.reached ? 'good' : f ? 'warn' : '';
+  const title = news ? news[0] : r.complete && def.photo ? 'Il panorama è arrivato a Terra' : r.reached ? `Obiettivo raggiunto al sol ${r.sol}` : f ? f.title : 'Piano completato';
+  const text = news ? news[1] : r.lost ? (def.forgiving ? 'In una missione vera sarebbe finita qui. In questa prova il rover torna dov’era al mattino.' : f.advice)
     : r.complete ? (def.photo ? 'È il primo panorama a colori della missione. Obiettivo completato.' : 'Il rover è sulla cima, contro il cielo.')
     : r.waiting ? 'Il panorama è ancora a bordo: aggiungi “Trasmetti” al prossimo piano.'
     : r.reached ? (def.endless ? 'Il rover è accanto al masso. Puoi puntare al prossimo, più lontano.' : 'Il rover è al posto giusto. Ora scatta un panorama da qui e trasmettilo.')
@@ -142,7 +153,7 @@ export function Report({ mission, session }) {
       <ul className="log">
         {r.entries.map((e, i) => <li key={e.id} className={e.status}><b>{i + 1}</b><span>{commandName(e)}</span><i>{NOTES[e.note] ?? status[e.status]}</i></li>)}
       </ul>
-      {r.aboard > 0 && <p className="warn">Foto ancora a bordo: {r.aboard}. Partiranno con il prossimo “Trasmetti”.</p>}
+      {r.aboard > 0 && <p className="warn">{def.sample ? 'Invii ancora a bordo' : 'Foto ancora a bordo'}: {r.aboard}.{r.loss || r.complete ? '' : ' Partiranno con il prossimo “Trasmetti”.'}</p>}
       <p className="note"><span className="swatch planned" /> previsto <span className="swatch driven" /> reale · arrivo a {meters(r.miss)} dal punto previsto</p>
       <Onward mission={mission} next={next} />
     </section>

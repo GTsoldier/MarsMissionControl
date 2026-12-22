@@ -17,21 +17,23 @@ function keyOf(m) {
 /**
  * model: the loaded scene, in its final pose. plainMaterial(side): the one for parts without
  * textures, whose colour ('tint') and roughness and metalness ('finish') are in the vertices.
+ * carrier(mesh): the moving joint it belongs to, a group whose origin is its pivot, or null: joints keep meshes of their own.
  * Skinned meshes are left alone. Returns how many objects were merged and into how many.
  */
-export function mergeParts(model, plainMaterial) {
+export function mergeParts(model, plainMaterial, carrier = () => null) {
   model.updateMatrixWorld(true);
   const toModel = model.matrixWorld.clone().invert();
   const groups = new Map(), parts = [];
   model.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material)) parts.push(o); });
   for (const o of parts) {
-    const key = keyOf(o.material);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(o);
+    const joint = carrier(o), key = `${keyOf(o.material)}@${joint?.uuid ?? ''}`;
+    if (!groups.has(key)) groups.set(key, { joint, list: [] });
+    groups.get(key).list.push(o);
   }
 
   const v = new THREE.Vector3(), m = new THREE.Matrix4(), normals = new THREE.Matrix3();
-  for (const [key, list] of groups) {
+  for (const [key, { joint, list }] of groups) {
+    const home = joint ? joint.matrixWorld.clone().invert() : toModel; // joints are at rest: only moved, not turned
     const plain = key.startsWith('plain');
     const total = list.reduce((n, o) => n + o.geometry.attributes.position.count, 0);
     const corners = list.reduce((n, o) => n + (o.geometry.index?.count ?? o.geometry.attributes.position.count), 0);
@@ -40,7 +42,7 @@ export function mergeParts(model, plainMaterial) {
     let at = 0, corner = 0;
     for (const o of list) {
       const { attributes: a, index: ix } = o.geometry, n = a.position.count;
-      m.multiplyMatrices(toModel, o.matrixWorld);
+      m.multiplyMatrices(home, o.matrixWorld);
       normals.getNormalMatrix(m);
       for (let i = 0; i < n; i++) {
         v.fromBufferAttribute(a.position, i).applyMatrix4(m).toArray(position, (at + i) * 3);
@@ -69,7 +71,7 @@ export function mergeParts(model, plainMaterial) {
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     const mesh = new THREE.Mesh(geometry, plain ? plainMaterial(list[0].material.side) : list[0].material);
     mesh.name = plain ? 'rover-plain' : `rover-${list[0].material.name}`;
-    model.add(mesh);
+    (joint ?? model).add(mesh);
   }
   for (const o of parts) { o.geometry.dispose(); o.removeFromParent(); }
   return { from: parts.length, to: groups.size };

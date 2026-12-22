@@ -4,6 +4,7 @@
 import { MISSIONS, SOFT_SAND, lossOf, remember, starsOf } from './missions.js';
 import { Sequencer } from '../sim/commands.js';
 import { DAY_START, DAY_END } from '../sim/sol.js';
+import { stormAt } from '../sim/storm.js';
 import { SAFE_LEVEL, createSystems, level, newSol, sleepUntil } from '../sim/systems.js';
 
 export const PLAN_TIME = 240; // real seconds before the uplink window closes
@@ -11,6 +12,8 @@ export const FIRST_PLAN_TIME = 420; // the first sol leaves time to learn
 const UPLINK_TIME = 5; // real seconds the light delay is compressed to
 const EVENING_TIME = 6, NIGHT_TIME = 6; // real seconds from the last command to sunset, and from there to the morning
 const GOAL_RADIUS = 6; // metres
+const SPOT_RADIUS = 1.2, SNAP = 2.5; // metres from the place to drill from: near enough, and a click that means it
+const ENGULF_TIME = 26; // real seconds the storm takes to run over the rover, on the last page
 const FELT = 3; // metres around the rover known without a picture: its wheels have been there
 const DOUBT = 0.15; // part of the way never photographed above which a plan is not sound
 const DUSK = 17.1; // hour of the opening and of the ending: the sun a few degrees up
@@ -64,7 +67,7 @@ export class Mission {
     const spot = this.def.spot?.[this.sim.field.source];
     this.visited = [];
     this.search = null;
-    if (spot) this.goal = { ...spot.goal, distance: Math.hypot(spot.goal.x - spot.start.x, spot.goal.z - spot.start.z) };
+    if (spot) this.goal = { ...spot.goal, rock: spot.rock && this.rocks.userData.near(spot.rock.x, spot.rock.z, 1, 0.5)[0], distance: Math.hypot(spot.goal.x - spot.start.x, spot.goal.z - spot.start.z) };
     else {
       this.search = this.findGoal(this.landing, this.visited, this.def.sols ? 2 : 0);
       this.seek(true);
@@ -72,7 +75,8 @@ export class Mission {
     this.arrive = null;
     this.lapsing = null;
     this.outcome = null;
-    this.tally = { sols: 0, wear: 0, charge: 0, blindSand: false, travelled: 0, photos: 0 };
+    this.tally = { sols: 0, wear: 0, charge: 0, blindSand: false, travelled: 0, photos: 0, aboard: 0 };
+    this.engulf = 0; // the storm over the rover, on the last page
     this.systems = createSystems(1);
     this.sol = 1;
     this.phase = 'briefing';
@@ -102,6 +106,7 @@ export class Mission {
 
   /** A picture reaches Earth: into the album, and what it shows onto the map. */
   receive(photo) {
+    if (photo.kind === 'sample') return;
     this.album.push(photo);
     photo.shot?.ready?.then(({ scan }) => {
       if (!this.album.includes(photo)) return; // the mission was restarted meanwhile
@@ -125,7 +130,7 @@ export class Mission {
 
   replan() {
     const { position, heading } = this.sim.state;
-    this.forecast = this.forecaster.run(this.commands, { x: position.x, z: position.z, heading }, this.systems);
+    this.forecast = this.forecaster.run(this.commands, { x: position.x, z: position.z, heading }, this.systems, this.target);
     this.suggestion = this.suggest();
     this.planVersion = (this.planVersion ?? 0) + 1;
   }
@@ -141,7 +146,7 @@ export class Mission {
     if (['power', 'time'].includes(f.problem?.reason)) return null; // another way does not help
     if (f.problem && commands[bad].type !== 'drive' && commands[bad].type !== 'turn') return null;
     const at = bad < commands.length ? f.path[bad ? f.results[bad - 1].end : 0] : f.end;
-    if (Math.hypot(goal.x - at.x, goal.z - at.z) >= GOAL_RADIUS) return { ...this.route(at, goal), from: { x: at.x, z: at.z }, keep: bad };
+    if (Math.hypot(goal.x - at.x, goal.z - at.z) >= this.radius) return { ...this.route(at, goal), from: { x: at.x, z: at.z }, keep: bad };
     if (f.unknown < DOUBT && !f.rock && f.maxTilt < 18) return null;
     const drives = commands.filter((c) => c.type === 'drive'), start = f.path[0];
     if (drives.some((c) => c.mode === 'auto')) return null; // it finds the way by itself
@@ -174,8 +179,21 @@ export class Mission {
     this.emit();
   }
 
+  /** The rock to drill, if the mission asks for it. */
+  get target() { return this.def.sample ? this.goal.rock ?? null : null; }
+
+  /** How close to the destination counts: the arm needs the right spot. */
+  get radius() { return this.def.sample ? SPOT_RADIUS : GOAL_RADIUS; }
+
+  /** Where the storm is, in the mission that has one. */
+  get storm() {
+    if (!this.def.storm || this.phase === 'menu') return null;
+    return this.phase === 'briefing' ? stormAt(0, 16) : stormAt(this.sol, this.phase === 'end' ? DUSK : this.systems.hour, this.engulf);
+  }
+
   /** A click on the ground: moves the selected waypoint if asked to, otherwise adds one. */
   pick(x, z) {
+    if (this.def.sample && Math.hypot(x - this.goal.x, z - this.goal.z) < SNAP) ({ x, z } = this.goal);
     this.edit(() => {
       const target = this.moving && this.commands.find((c) => c.id === this.selected);
       if (target) { target.x = x; target.z = z; this.moving = false; return; }
@@ -293,7 +311,8 @@ export class Mission {
     this.phase = 'run';
     this.before = { ...this.sim.state.position, heading: this.sim.state.heading, level: level(this.systems), wear: this.systems.wear };
     this.sequencer = new Sequencer(this.sim, this.rocks, this.commands, this.systems, {
-      route: this.pilot(), shoot: (kind) => this.cameras?.shoot(kind, { sol: this.sol, hour: this.systems.hour }),
+      route: this.pilot(), shoot: (kind) => this.cameras?.shoot(kind, { sol: this.sol, hour: this.systems.hour, sight: this.storm?.sight }),
+      target: this.target,
     });
     this.hazcams = [];
     this.clock.debt = 0;
@@ -303,6 +322,7 @@ export class Mission {
   /** Real time goes by. The physics itself is advanced by the clock, through step(). */
   tick(dt) {
     const said = this.second;
+    if (this.phase === 'end' && this.def.storm) this.engulf = Math.min(1, this.engulf + dt / ENGULF_TIME);
     if (this.phase === 'plan') {
       this.left = Math.max(0, this.left - dt);
       this.second = Math.ceil(this.left);
@@ -355,7 +375,7 @@ export class Mission {
     const dusk = level(systems);
     this.used++;
     const away = Math.hypot(goal.x - p.x, goal.z - p.z);
-    this.reached = away < GOAL_RADIUS && !sim.rolled;
+    this.reached = away < this.radius && !sim.rolled;
     this.report = {
       sol: this.sol, failure: q.failure, reached: this.reached, lost: sim.rolled, away,
       travelled: q.travelled, straight: Math.hypot(p.x - before.x, p.z - before.z), duration: q.time,
@@ -369,10 +389,12 @@ export class Mission {
       safe: dusk < SAFE_LEVEL && !sim.rolled,
     };
     const { photo } = this.def, wanted = (k) => k.kind === photo && Math.hypot(goal.x - k.x, goal.z - k.z) < GOAL_RADIUS;
-    const complete = !this.def.endless && !sim.rolled && (photo ? received.some(wanted) : this.reached);
-    Object.assign(this.report, { complete, waiting: !!photo && systems.memory.some(wanted) });
+    const { sample } = this.def, data = received.some((k) => k.kind === 'sample');
+    const complete = !this.def.endless && !sim.rolled && (sample ? data : photo ? received.some(wanted) : this.reached);
+    const drilled = !!sample && q.log.some((l, i) => this.commands[i].type === 'sample' && l.status === 'done' && !l.note);
+    Object.assign(this.report, { complete, drilled, sampled: !!systems.sampled, waiting: sample ? !!systems.sampled && !data : !!photo && systems.memory.some(wanted) });
     this.report.loss = lossOf(this.def, this.report, this.sol);
-    Object.assign(tally, { sols: this.sol, wear: systems.wear, charge: dusk, travelled: tally.travelled + q.travelled, photos: tally.photos + received.length });
+    Object.assign(tally, { sols: this.sol, wear: systems.wear, charge: dusk, travelled: tally.travelled + q.travelled, photos: tally.photos + received.filter((k) => k.kind !== 'sample').length, aboard: systems.memory.length });
     this.phase = 'report';
     received.forEach((k) => this.receive(k));
     this.emit();

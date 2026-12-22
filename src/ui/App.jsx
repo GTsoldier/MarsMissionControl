@@ -8,7 +8,7 @@ import { Battery } from './DayChart.jsx';
 import { Briefing, Execution, FreeDriving, Report, Resting, Signal } from './Cards.jsx';
 import { Ending, Menu } from './Menu.jsx';
 import { Viewer } from './Photos.jsx';
-import { countdown, meters } from './format.js';
+import { countdown, meters, num } from './format.js';
 import './ui.css';
 
 const PHASES = [['plan', 'Piano'], ['uplink', 'Invio'], ['run', 'Esecuzione'], ['downlink', 'Rapporto']];
@@ -23,6 +23,7 @@ function TopBar({ mission, session }) {
       <nav>{PHASES.map(([k, name], i) => <span key={k} className={i === at ? 'on' : i < at ? 'past' : ''}>{name}</span>)}</nav>
       {mission.phase === 'plan' && <span className="stat">Finestra radio <b className={urgent}>{countdown(mission.left)}</b></span>}
       {(mission.phase === 'plan' || mission.phase === 'report') && <span className="stat">Obiettivo a <b>{meters(mission.goalDistance)}</b></span>}
+      {mission.storm && ['plan', 'report'].includes(mission.phase) && <span className="stat">Tempesta a <b className={mission.sol >= mission.def.sols ? 'bad' : mission.sol > 1 ? 'warn' : ''}>{num(mission.storm.distance / 1000, mission.storm.distance < 10000 ? 1 : 0)} km</b></span>}
       {['plan', 'report'].includes(mission.phase) && mission.album.some((p) => p.shot?.url) && <button onClick={() => session.view(mission.album.length - 1)}>Foto</button>}
       {mission.phase === 'plan' && <button onClick={() => session.startFree()}>Guida libera <kbd>G</kbd></button>}
       {['plan', 'report'].includes(mission.phase) && <Leave mission={mission} />}

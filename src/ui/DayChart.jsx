@@ -21,7 +21,7 @@ function valueAt(points, hour) {
 
 export function DayChart({ mission }) {
   const [at, setAt] = useState(null);
-  const { forecast, systems, sequencer: q } = mission, real = q ? [...q.history, { hour: systems.hour, level: level(systems) }] : null;
+  const { forecast, systems, sequencer: q, def } = mission, last = def.storm && mission.sol >= def.sols ? systems.passes.at(-1) : null, real = q ? [...q.history, { hour: systems.hour, level: level(systems) }] : null;
   const path = line(forecast.history), tone = forecast.dusk < SAFE_LEVEL ? 'bad' : '';
   const planned = at === null ? null : valueAt(forecast.history, at), happened = at === null || !real ? null : valueAt(real, at);
   const move = (e) => {
@@ -32,7 +32,7 @@ export function DayChart({ mission }) {
     <div className="day" role="img" aria-label={`Batteria prevista a fine sol: ${num(forecast.dusk * 100)} per cento`}>
       <div className="plot" onPointerMove={move} onPointerLeave={() => setAt(null)}>
         {systems.passes.map((p) => (
-          <div key={p.name} className="orbiter" style={{ left: `${x(p.start)}%`, width: `${x(p.end) - x(p.start)}%` }}><span>{p.name} {clockText(p.start)}</span></div>
+          <div key={p.name} className="orbiter" style={{ left: `${x(p.start)}%`, width: `${x(p.end) - x(p.start)}%` }}><span>{p.name} {clockText(p.start)}{p === last ? ' · ultimo' : ''}</span></div>
         ))}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">
           <path className="limit" d={`M0 ${y(SAFE_LEVEL)}H100`} />

@@ -1,13 +1,15 @@
 // Rover commands and the on-board sequencer that runs them on the simulated rover (docs/GAME-DESIGN.md, "Comandi").
 //   { type: 'drive', mode: 'blind' | 'visual' | 'auto', x, z }   { type: 'turn', angle }   { type: 'wait', minutes }
 //   { type: 'photo', kind: 'navcam' | 'panorama' }   { type: 'relay' }: sleep until the next orbiter, then transmit
+//   { type: 'sample' }: face the rock of the mission, drill it and store the data
 // Angles in radians, positive = left. A command that fails stops the sequence: the rover waits for Earth.
 import { MAX_SPEED, STEP } from './roverSim.js';
 import { DAY_END } from './sol.js';
 import { SINK_DRAG } from './soil.js';
-import { CUTOFF, LOADS, PHOTOS, WARM, drivePower, level, nextPass, pass, store, stored, transmit } from './systems.js';
+import { CUTOFF, LOADS, PHOTOS, SAMPLE, WARM, drivePower, level, nextPass, pass, store, stored, transmit } from './systems.js';
 import { createHits, rockAhead, wearOut, wheelSpeed } from './rockHits.js';
 import { findWay, HAZARD_RANGE, wrap } from './autonav.js';
+import { SWING, armStops, inTheWay, reachRock } from './arm.js';
 
 /**
  * speed: fraction of the top speed (the camera modes stop to look and think). tilt, slip: on-board safety limits,
@@ -25,7 +27,7 @@ const REPLAN = 4; // metres between two looks at the map, autonomous drive
 const LOOKAHEAD = 5; // metres
 const MAX_CURVATURE = 0.22;
 const REVERSE_RANGE = 12; // a waypoint this close and behind is reached backwards, without turning
-const SPEEDUP = { wait: 20, heat: 12, photo: 6, relay: 5 }; // with the wheels still, time is shown even faster
+const SPEEDUP = { wait: 20, heat: 12, photo: 6, relay: 5, sample: 4 }; // with the wheels still, time is shown even faster
 
 /** Steering toward a goal d metres away, err radians off the nose. */
 export const pursuit = (err, d) => Math.min(MAX_CURVATURE, Math.max(-MAX_CURVATURE, (2 * Math.sin(err)) / Math.max(d, 2)));
@@ -53,9 +55,11 @@ export class Sequencer {
   /**
    * systems: battery, temperature, memory and clock (systems.js), changed as the sequence runs. route(from, to): way for the
    * autonomous drive, asked again as it moves on (createPilot in route.js). shoot(kind): takes the pictures, returns { pending } (tiles to go).
+   * target: the rock to sample.
    */
-  constructor(sim, rocks, commands, systems, { route = null, shoot = null } = {}) {
-    Object.assign(this, { sim, rocks, commands, systems, route, shoot });
+  constructor(sim, rocks, commands, systems, { route = null, shoot = null, target = null } = {}) {
+    Object.assign(this, { sim, rocks, commands, systems, route, shoot, target });
+    this.work = null; // { at, normal, done: 0..1 } while the arm is on the rock
     this.index = -1;
     this.hits = createHits(sim.geo.hubs);
     this.time = 0;
@@ -65,7 +69,7 @@ export class Sequencer {
     this.history = [{ hour: systems.hour, level: level(systems) }]; // battery through the day
     const { position: p } = sim.state;
     this.orbiter = null;
-    this.activity = null; // what the rover is busy with: heat, wait, photo, relay or move
+    this.activity = null; // what the rover is busy with: heat, wait, photo, relay, sample or move
     this.last = { x: p.x, z: p.z };
     this.belief = { x: p.x, z: p.z }; // where the rover thinks it is
     this.path = [{ x: p.x, z: p.z }];
@@ -81,6 +85,7 @@ export class Sequencer {
     this.sim.drive();
     this.index++;
     this.phase = null;
+    this.work = null;
     this.elapsed = 0;
     this.trouble = 0;
     this.best = Infinity;
@@ -103,6 +108,7 @@ export class Sequencer {
 
   finish() {
     this.sim.drive();
+    this.work = null;
     this.done = true;
     this.history.push({ hour: this.systems.hour, level: level(this.systems) });
     const { position: p } = this.sim.state;
@@ -138,11 +144,19 @@ export class Sequencer {
     log.maxTilt = Math.max(log.maxTilt, s.tilt);
     if (!sim.parked) log.maxSlip = Math.max(log.maxSlip, this.slip);
 
-    const { systems } = this, moves = command.type === 'drive' || command.type === 'turn';
-    if (moves && systems.temperature >= WARM) this.warm = true;
+    const { systems } = this, moves = command.type === 'drive' || command.type === 'turn' || (command.type === 'sample' && this.phase === 'face');
+    if (command.type === 'sample' && this.phase === null) {
+      const spot = this.target && reachRock(this.rocks, this.target, s.position.x, s.position.z, s.heading);
+      log.note = armStops(spot, s.tilt, systems);
+      if (log.note) { this.next(); return !this.done; }
+      this.phase = 'cold';
+      this.toRock = s.heading + spot.turn;
+      this.facing = Math.abs(spot.turn) < SWING;
+    }
+    if (systems.temperature >= (command.type === 'sample' ? SAMPLE.warm : WARM)) this.warm = true;
     let dt = STEP, load = LOADS.sleep;
     const still = (activity) => { this.activity = activity; if (sim.parked) dt *= SPEEDUP[activity]; };
-    if (moves && !this.warm) {
+    if ((moves || this.phase === 'cold') && !this.warm) {
       still('heat');
       load = LOADS.heat;
     } else if (command.type === 'wait') {
@@ -172,6 +186,30 @@ export class Sequencer {
         still('relay');
         load = LOADS.relay;
         if (!transmit(systems, orbiter, dt)) { this.orbiter = null; this.next(); return !this.done; }
+      }
+    } else if (this.phase === 'cold') {
+      this.phase = this.facing ? 'ready' : 'face';
+    } else if (this.phase === 'face') {
+      this.turnTo(this.toRock, s.heading, 'ready');
+    } else if (this.phase === 'ready') { // stands still before unfolding the arm
+      this.activity = null;
+      if (sim.parked) {
+        const { at, normal } = reachRock(this.rocks, this.target, s.position.x, s.position.z, s.heading);
+        this.work = { at, normal, done: 0 };
+        this.phase = 'work';
+        this.drilling = 0;
+      }
+    } else if (this.phase === 'work') {
+      still('sample');
+      load = LOADS.sample;
+      this.drilling += dt;
+      this.work.done = Math.min(1, this.drilling / (SAMPLE.minutes * 60));
+      if (this.work.done === 1) {
+        store(systems, 'sample', s.position.x, s.position.z);
+        systems.sampled = true;
+        this.work = null;
+        this.next();
+        return !this.done;
       }
     } else if (this.phase === 'settle') {
       this.settle += STEP;
@@ -243,7 +281,7 @@ export class Sequencer {
       this.think = 1;
       const seen = this.rocks ? this.rocks.userData.near(px, pz, HAZARD_RANGE) : [];
       wearOut(this.systems, this.hits(seen, px, pz, s.heading, mode !== 'blind'));
-      if (mode === 'visual' && rockAhead(seen, px, pz, s.heading, this.backwards ? -1 : 1, d)) { this.fail('rock'); return; }
+      if (mode === 'visual' && rockAhead(inTheWay(seen, this.target, { x: px, z: pz }, end), px, pz, s.heading, this.backwards ? -1 : 1, d)) { this.fail('rock'); return; }
       if (mode === 'auto' && !this.backwards) {
         // The goal is shifted by the position error, so the rover steers to where it believes the waypoint is.
         const goal = { x: x + px - belief.x, z: z + pz - belief.z };

@@ -4,6 +4,7 @@
 //   C  film camera / chase     + -  time     R  rover upright (free driving)     H  see rover and destination
 import { FreeDrive } from '../sim/freeDrive.js';
 import { sunAt, DAY_END } from '../sim/sol.js';
+import { STORM_FROM } from '../sim/storm.js';
 import { Director } from '../camera/director.js';
 
 const FREE_SCALE = 30, RUN_SCALE = 60;
@@ -98,7 +99,7 @@ export class Session {
     director.stop();
     explorer.follow(null);
     if (phase === 'menu') { this.tracks?.clear(); explorer.flyTo(this.opening()); }
-    else if (phase === 'end') explorer.flyTo(this.opening(), 1.8);
+    else if (phase === 'end') explorer.flyTo(this.opening(this.mission.storm ? STORM_FROM : undefined), 1.8);
     else if (phase === 'briefing') { this.tracks?.clear(); explorer.flyTo(this.mission.def.spot ? this.departure() : explorer.home); }
     else if (phase === 'plan' || phase === 'report') this.overview();
     else if (phase === 'downlink' || phase === 'idle' || phase === 'night') this.sunset();
@@ -118,9 +119,9 @@ export class Session {
     }, 2);
   }
 
-  /** The rover against the last light, on the right; the page is on the left and the sun in between. */
-  opening() {
-    const r = this.rover(), sun = sunAt(DAY_END), yaw = Math.atan2(-sun.x, -sun.z) - 0.05, dist = 11, aside = -0.2 * dist * Math.min(1.6, window.innerWidth / window.innerHeight) * 0.7;
+  /** The rover against the last light, or against the storm, on the right; the page is on the left and the light in between. */
+  opening(behind = sunAt(DAY_END)) {
+    const r = this.rover(), yaw = Math.atan2(-behind.x, -behind.z) - 0.05, dist = 11, aside = -0.2 * dist * Math.min(1.6, window.innerWidth / window.innerHeight) * 0.7;
     return { x: r.x + Math.cos(yaw) * aside, z: r.z - Math.sin(yaw) * aside, lift: 1.9, yaw, pitch: -0.05, dist };
   }
 
@@ -130,9 +131,9 @@ export class Session {
     return { x: r.x + Math.cos(yaw) * aside, z: r.z - Math.sin(yaw) * aside, lift: 1.6, yaw, pitch: 0.12, dist };
   }
 
-  /** Low shot of the rover against the setting sun, while the hours run. */
+  /** Low shot of the rover against the setting sun, or the storm once it is near, while the hours run. */
   sunset() {
-    const r = this.rover(), sun = sunAt(DAY_END);
+    const r = this.rover(), sun = this.mission.storm?.near > 0.1 ? STORM_FROM : sunAt(DAY_END);
     this.explorer.flyTo({ x: r.x - sun.z * 1.2, z: r.z + sun.x * 1.2, lift: 1.5, yaw: Math.atan2(-sun.x, -sun.z) + 0.3, pitch: -0.02, dist: 10 }, 1.8);
   }
 
@@ -158,6 +159,7 @@ export class Session {
       if (mission.phase === 'run') clock.run(dt, () => { const on = mission.step(); this.onStep?.(sim); return on; });
       mission.tick(dt);
     }
+    this.director.work = mission.sequencer?.work ?? null;
     this.director.update(dt);
   }
 }

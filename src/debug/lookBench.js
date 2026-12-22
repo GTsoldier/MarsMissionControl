@@ -1,6 +1,8 @@
 // Dev only: the same pictures of rover and tracks every time, to compare two versions of a material.
 //   const l = await import('/src/debug/lookBench.js'); l.at(__mmc, 9); l.wander(__mmc); await l.views(__mmc, 'before')  ->  shots/before-*.png
 // Reload the page afterwards: it drives the rover around.
+import { stormAt } from '../sim/storm.js';
+
 const wait = (ok) => new Promise((resolve) => { const t = setInterval(() => { if (ok()) { clearInterval(t); resolve(); } }, 100); });
 
 /** Stops the clock of the scene at an hour, whatever the mission does. */
@@ -82,4 +84,30 @@ export async function approach(mmc, name, distances = [4, 10, 22, 34]) {
     window.__capture(`${name}-${dist}m`);
     await wait(() => window.__saved);
   }
+}
+
+/** The rover beside the rock of mission 3, with the arm at each stage of its work (0..1). Start with ?mission=storm. */
+export async function armStages(mmc, name, stages = [0, 0.05, 0.1, 0.16, 0.24, 0.6], view = {}) {
+  const { reachRock } = await import('../sim/arm.js'), { mission, sim, rocks, explorer } = mmc, { goal, landing } = mission;
+  const h = Math.atan2(goal.x - landing.x, goal.z - landing.z);
+  sim.place(goal.x, goal.z, h);
+  const { gap, at: spot, normal } = reachRock(rocks, goal.rock, goal.x, goal.z, h), work = { at: spot, normal, done: 0 };
+  mission.sequencer = { work, step: () => false };
+  for (const [i, done] of stages.entries()) {
+    work.done = done;
+    for (let k = 0; k < (done > 0.3 && done < 0.8 ? 50 : 1); k++) mmc.advance(0.03);
+    explorer.set({ x: goal.x + Math.sin(h) * 1.5, z: goal.z + Math.cos(h) * 1.5, lift: 0.8, yaw: h + 1.75, pitch: 0.1, dist: 5, ...view, ...(view.turn ? { yaw: h + view.turn } : {}) });
+    window.__saved = null;
+    window.__capture(`${name}-${i}`);
+    await wait(() => window.__saved);
+  }
+  return gap;
+}
+
+/** Mission 3 frozen at an hour of a sol, storm included. engulf: 0..1, the last page. */
+export function inStorm(mmc, sol, hour, engulf = 0) {
+  Object.defineProperty(mmc.mission, 'storm', { get: () => stormAt(sol, hour, engulf), configurable: true });
+  at(mmc, hour);
+  mmc.advance(0);
+  return mmc.mission.storm;
 }

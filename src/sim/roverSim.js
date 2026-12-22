@@ -75,6 +75,7 @@ export class RoverSim {
     this.inertia = v3(760, 950, 560);
     this.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setLinearDamping(0.02).setAngularDamping(0.1).setCanSleep(false));
     this.com = v3(0, COM_HEIGHT, this.midZ);
+    this.at = v3(); // the body's position in double precision, see follow()
     this.body.setAdditionalMassProperties(MASS, this.com, this.inertia, { x: 0, y: 0, z: 0, w: 1 }, true);
     const part = (desc, x, y, z, enabled = true) => this.world.createCollider(
       desc.setTranslation(x, y, z).setDensity(0).setFriction(0.9).setCollisionGroups(group(ROVER, GROUND)).setEnabled(enabled),
@@ -149,7 +150,8 @@ export class RoverSim {
       y = Math.max(y, this.ground.heightAt(x + o.x, z + o.z) - o.y);
     }
     if (this.rolled) this.right();
-    this.body.setTranslation({ x, y: y + drop, z }, true);
+    this.at = v3(x, y + drop, z);
+    this.body.setTranslation(this.at, true);
     this.body.setRotation(q, true);
     this.body.setLinvel(v3(), true);
     this.body.setAngvel(v3(), true);
@@ -160,6 +162,19 @@ export class RoverSim {
     if (!drop) for (let i = 0; i < 240 && !this.parked; i++) this.step();
     this.time = 0;
     this.odometer = 0;
+  }
+
+  /**
+   * Rapier keeps positions in single precision: a kilometre from the origin that is steps of 0.06 mm, against the 0.3 mm the
+   * rover covers in one of ours, and the rounding made it up to a quarter slower or faster. So the position is added up here and
+   * given back to Rapier, whose own is taken only when a collision has pushed the body elsewhere.
+   */
+  follow(before, dt) {
+    const { body } = this, v = body.linvel(), t = body.translation();
+    const com = addScaled({ ...before }, v, dt), o = rotate(body.rotation(), this.com);
+    const at = addScaled(com, o, -1);
+    if (this.rolled || Math.hypot(at.x - t.x, at.y - t.y, at.z - t.z) > 3e-4) this.at = v3(t.x, t.y, t.z);
+    else { this.at = at; body.setTranslation(at, true); }
   }
 
   right() {
@@ -241,7 +256,7 @@ export class RoverSim {
   step(dt = STEP) {
     if (this.parked) { this.time += dt; return; }
     const { body, wheels, geo } = this;
-    const p = body.translation(), q = body.rotation();
+    const p = this.at, q = body.rotation();
     this.ground.follow(p.x, p.z);
     const up = rotate(q, v3(0, 1, 0));
     if (!this.rolled && up.y < 0.55) { // past the point of no return: tumble as a rigid body
@@ -254,6 +269,7 @@ export class RoverSim {
     this.time += dt;
     if (this.rolled) {
       this.world.step();
+      this.follow(p, dt);
       const v = body.linvel();
       this.speed = Math.hypot(v.x, v.y, v.z);
       this.slip = 0;
@@ -385,6 +401,7 @@ export class RoverSim {
     body.setLinvel(lin, true);
     body.setAngvel(ang, true);
     this.world.step();
+    this.follow(com, dt);
 
     // Static friction: a rover that has stopped on ground it can hold does not creep.
     if (!moving) {
@@ -400,7 +417,7 @@ export class RoverSim {
 
   /** Everything the interface and the renderer need. Angles in degrees; pitch > 0 nose up, roll > 0 left side up. */
   get state() {
-    const p = this.body.translation(), q = this.body.rotation();
+    const p = { ...this.at }, q = this.body.rotation();
     const up = rotate(q, v3(0, 1, 0)), f = rotate(q, v3(0, 0, 1)), l = rotate(q, v3(1, 0, 0));
     const deg = 180 / Math.PI;
     const tilt = Math.acos(clamp(up.y, -1, 1)) * deg;

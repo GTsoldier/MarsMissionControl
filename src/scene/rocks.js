@@ -221,6 +221,24 @@ export function createRocks(field, scans, { exclude = [], placed = [], seed = 7 
     for (let i = 0; i < src.length; i++) out[i] = src[i] * r.size;
     return out;
   };
+  const ray = new THREE.Ray(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), touch = new THREE.Vector3();
+  /** First point of a rock along a ray (unit direction): { distance, normal }, or null. For the arm. */
+  group.userData.cast = (r, from, direction) => {
+    const { index, attributes: { position } } = batches[r.variant][0].geo, turned = q.set(...r.q).invert();
+    ray.origin.copy(from).sub(r).divideScalar(r.size).applyQuaternion(turned);
+    ray.direction.copy(direction).applyQuaternion(turned);
+    let best = null;
+    for (let i = 0; i < index.count; i += 3) {
+      a.fromBufferAttribute(position, index.getX(i)); b.fromBufferAttribute(position, index.getX(i + 1)); c.fromBufferAttribute(position, index.getX(i + 2));
+      if (!ray.intersectTriangle(a, b, c, false, touch)) continue;
+      const distance = touch.distanceTo(ray.origin);
+      if (best && best.distance <= distance) continue;
+      best = { distance, normal: b.clone().sub(a).cross(c.clone().sub(a)).normalize() };
+    }
+    if (!best) return null;
+    const { x, y, z } = best.normal.applyQuaternion(turned.invert());
+    return { distance: best.distance * r.size, normal: { x, y, z } };
+  };
   /** Rocks bigger than minSize within r metres of (x, z): for physics and hazard maps. */
   group.userData.near = (x, z, r, minSize = 0.13) => {
     const out = fixed.filter((k) => k.size >= minSize && Math.hypot(k.x - x, k.z - z) < r);

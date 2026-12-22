@@ -16,6 +16,8 @@ import { createRocks } from './scene/rocks.js';
 import { loadRockScans } from './scene/rockScans.js';
 import { createTracks } from './scene/tracks.js';
 import { createWheelDust } from './scene/wheelDust.js';
+import { createDrillMark } from './scene/drillMark.js';
+import { createStormWall } from './scene/stormWall.js';
 import { loadRover, updateRover } from './rover/loadRover.js';
 import { RoverSim, initPhysics } from './sim/roverSim.js';
 import { sunAt } from './sim/sol.js';
@@ -171,10 +173,24 @@ explorer.onClick = (x, y) => {
 };
 const tracks = createTracks({ field, ground, textures, sunDir, wheels: sim.wheels, width: sim.geo.width });
 const dust = createWheelDust(field);
-scene.add(tracks, dust);
+const drillMark = createDrillMark();
+scene.add(tracks, dust, drillMark);
 session.onStep = tracks.userData.lay;
 session.tracks = tracks.userData;
 let sunHour = null, elevation = shot.sun[0], exposure = shot.exposure;
+let wall = null, front = null, windTime = 0; // the storm of mission 3, made when it is first needed
+function moveStorm(dt) {
+  const { storm } = mission;
+  if (storm && !wall) scene.add(wall = createStormWall({ sky, radiance: lighting.open }));
+  if (fixedSun || !(storm || front)) return;
+  windTime += dt;
+  sky.storm.wind.value = windTime;
+  wall.userData.update(storm, rover.position, windTime);
+  if (storm?.distance === front?.distance) return;
+  front = storm;
+  lighting.setStorm(storm);
+  sunHour = null; // light and shadows again
+}
 function moveSun(hour) {
   if (fixedSun || hour === sunHour) return;
   sunHour = hour;
@@ -182,12 +198,13 @@ function moveSun(hour) {
   elevation = sun.elevation;
   exposure = THREE.MathUtils.mapLinear(THREE.MathUtils.clamp(elevation, 6, 38), 6, 38, SHOTS.hero.exposure, SHOTS.day.exposure)
     * (1 + 1.2 * (1 - THREE.MathUtils.smoothstep(elevation, -14, 2))); // eyes adapt to the night
+  exposure *= 1 + 0.45 * (front?.near ?? 0) + 0.2 * (front?.inside ?? 0);
   lighting.setSun(sunDir.copy(sun), elevation, hour % 24);
   tracks.userData.setSun(sunDir);
 }
 // The rover's own cameras. The first look around was taken the afternoon after the landing.
 const cameras = createRoverCameras({
-  renderer, scene, rover, sim, field, rocks, terrain, lighting, hide: [overlay.group, dust], beforeShot: hazards.hide, exposure: () => exposure, pose: () => updateRover(rover, sim),
+  renderer, scene, rover, sim, field, rocks, terrain, lighting, hide: [overlay.group, dust, drillMark], beforeShot: hazards.hide, exposure: () => exposure, pose: () => updateRover(rover, sim, mission.sequencer?.work),
 });
 if (!fixedSize) {
   mission.cameras = cameras;
@@ -204,11 +221,17 @@ if (!fixedSize) {
 function advance(dt) {
   session.update(dt);
   tracks.userData.update();
+  const work = mission.sequencer?.work, drilling = work && rover.userData.arm?.isDrilling(work.done);
+  if (drilling) {
+    drillMark.userData.place(work);
+    if (Math.random() < dt * 14) dust.userData.powder(work.at, work.normal);
+  } else if (!work && !mission.systems.sampled) drillMark.visible = false;
   dust.userData.update(sim, dt, clock.scale);
-  updateRover(rover, sim);
+  updateRover(rover, sim, work);
   explorer.update(dt);
   overlay.update(dt, session.overlay);
   hazards.update(dt, session.overlay && session.hazards && mission.phase === 'plan');
+  moveStorm(dt);
   moveSun(mission.hour);
   cameras.tick();
 }
@@ -234,7 +257,7 @@ function watchMovement() {
   rover.position.toArray(pose, 0);
   rover.quaternion.toArray(pose, 3);
   const same = viewBefore.equals(camera.matrixWorld) && lensBefore.equals(camera.projectionMatrix) && pose.every((v, i) => Math.abs(v - poseBefore[i]) < 1e-6)
-    && sunHour === hourBefore && !session.free.active && mission.phase !== 'run' && !cameras.busy;
+    && sunHour === hourBefore && !session.free.active && mission.phase !== 'run' && !cameras.busy && !(front && mission.phase === 'end' && mission.engulf < 1);
   viewBefore.copy(camera.matrixWorld);
   lensBefore.copy(camera.projectionMatrix);
   poseBefore.set(pose);

@@ -8,7 +8,8 @@ export const GOOD_CHARGE = 0.3; // battery at the end that earns a star
  * spot: start and goal on the real terrain, by source of the heightfield; without it the rover starts from the landing site
  * and the goal is searched. sols: how many there are. photo: the picture wanted from the goal, on Earth.
  * mapped: the ground up to the goal was photographed during the descent, so that nothing depends on luck.
- * forgiving: a tutorial, nothing is final. endless: a new goal after each.
+ * sample: the goal is the drill on the rock; the ring on the ground is where to stop. storm: the last
+ * pass of the last sol is the last chance, and safe mode only costs time. forgiving: a tutorial, nothing is final. endless: a new goal after each.
  * stars: the first is for getting there; each of the others has test(tally).
  */
 export const MISSIONS = {
@@ -32,6 +33,17 @@ export const MISSIONS = {
       { text: `Batteria oltre il ${GOOD_CHARGE * 100} % alla fine`, test: (t) => t.charge > GOOD_CHARGE },
     ],
   },
+  storm: {
+    number: 3, name: 'Prima della tempesta', sols: 3, sample: true, storm: true,
+    goal: 'Preleva un campione dal masso e trasmetti i dati prima della tempesta',
+    // A dark boulder in the open, toward the storm. goal: 1.5 m from its near side.
+    spot: { hirise: { start: { x: 670.95, z: -429.45 }, goal: { x: 681.01, z: -544.08 }, rock: { x: 681.32, z: -547.72 } } },
+    stars: [
+      { text: 'Dati del campione a Terra prima della tempesta' },
+      { text: 'Anche tutte le foto a Terra, niente rimasto a bordo', test: (t) => t.aboard === 0 },
+      { text: 'Tutto finito con un sol di anticipo', test: (t) => t.sols <= 2 },
+    ],
+  },
   explore: { name: 'Esplorazione', endless: true, goal: 'Obiettivi sempre più lontani, senza limiti di tempo' },
 };
 
@@ -42,11 +54,12 @@ export function lossOf(def, report, sol) {
   if (def.endless) return null;
   if (report.failure?.reason === 'stuck') return 'stuck';
   if (report.complete) return null;
+  if (def.storm) return sol + (report.safe ? 1 : 0) >= def.sols ? 'storm' : null; // a sol in safe mode is a sol less
   if (report.safe) return 'safe';
   return sol >= def.sols ? 'late' : null;
 }
 
-/** One boolean per star. tally: { sols, wear, charge, blindSand }. */
+/** One boolean per star. tally: { sols, wear, charge, blindSand, aboard }. */
 export const starsOf = (def, tally) => def.stars.map((s) => !s.test || s.test(tally));
 
 const KEY = 'mars-mission-control.stars';

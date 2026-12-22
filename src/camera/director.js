@@ -1,12 +1,14 @@
 // Execution seen as a film: low passes ahead of the rover, close on the wheels, a slow aerial. The user takes the camera
 // back by touching the mouse.
 const SHOTS = ['pass', 'side', 'wheel', 'aerial'];
-const LENGTH = { pass: 11, side: 9, wheel: 7, aerial: 9 }; // seconds
+const ARM_SHOTS = ['bench', 'drill']; // while the arm works
+const LENGTH = { pass: 11, side: 9, wheel: 7, aerial: 9, bench: 9, drill: 8 }; // seconds
 
 export class Director {
   constructor(explorer, field, sim) {
     Object.assign(this, { explorer, field, sim });
     this.on = false;
+    this.work = null; // (set by the session) what the arm is doing: { at }
   }
 
   start() { this.on = true; this.turn = -1; this.cut(); }
@@ -14,9 +16,10 @@ export class Director {
 
   cut() {
     this.turn++;
-    this.kind = SHOTS[this.turn % SHOTS.length];
+    const shots = this.work ? ARM_SHOTS : SHOTS;
+    this.kind = shots[this.turn % shots.length];
     this.age = 0;
-    this.hand = this.turn % 2 ? 1 : -1;
+    this.hand = (this.turn % 2 ? 1 : -1) * (this.work ? -1 : 1);
     const { position: p, heading } = this.sim.state;
     this.focus = { x: p.x, z: p.z };
     this.heading = heading;
@@ -41,6 +44,7 @@ export class Director {
 
   update(dt) {
     if (!this.on) return;
+    if (!!this.work !== ARM_SHOTS.includes(this.kind)) { this.turn = -1; this.cut(); }
     this.age += dt;
     const { position: p, heading } = this.sim.state;
     const ease = 1 - Math.exp(-dt * 4);
@@ -52,7 +56,15 @@ export class Director {
   }
 
   frame() {
-    const { heading, hand, age, explorer } = this;
+    const { heading, hand, age, explorer, work } = this;
+    if (work && ARM_SHOTS.includes(this.kind)) {
+      const base = this.field.coarseAt(work.at.x, work.at.z), wide = this.kind === 'bench', back = wide ? 0.9 : 0.35;
+      explorer.set({
+        x: work.at.x - Math.sin(heading) * back, z: work.at.z - Math.cos(heading) * back, lift: work.at.y - base + (wide ? 0.35 : 0.15),
+        yaw: heading + hand * (wide ? 1.75 - age * 0.03 : 1.35 + age * 0.03), pitch: wide ? 0.08 : 0.2, dist: (wide ? 5.4 : 2.7) * Math.max(1, 1.6 / explorer.camera.aspect),
+      });
+      return;
+    }
     // Look ahead of the rover: it is never dead centre and has room to move into.
     const lead = { pass: 0, side: 1.1, wheel: 0.7, aerial: 3.5 }[this.kind];
     const focus = { x: this.focus.x + Math.sin(heading) * lead, z: this.focus.z + Math.cos(heading) * lead };
