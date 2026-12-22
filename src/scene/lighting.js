@@ -47,6 +47,7 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
   sun.shadow.radius = 3;
+  sun.shadow.autoUpdate = false; // redrawn by followShadows, only when something has changed
   scene.add(sun, sun.target);
 
   const hemi = new THREE.HemisphereLight(0xdcb698, 0x5e4030, 1);
@@ -67,21 +68,27 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
 
   // Light-space axes, to move the shadow map in whole texels (no crawling edges while the camera moves).
   const right = new THREE.Vector3(), up = new THREE.Vector3();
-  const centre = new THREE.Vector3();
+  const centre = new THREE.Vector3(), next = new THREE.Vector3();
   let size = 0;
 
-  function followShadows(focus, radius) {
+  /** fresh: something that casts a shadow has moved. */
+  function followShadows(focus, radius, fresh = true) {
     const r = 40 * 2 ** clamp(Math.ceil(Math.log2(radius / 40)), 0, 3); // 40, 80, 160 or 320 m
     if (r !== size) {
       size = r;
       const c = sun.shadow.camera;
       c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = 1; c.far = 400 + r * 4;
       c.updateProjectionMatrix();
-      sun.shadow.normalBias = 0.02 * (r / 40);
+      sun.shadow.normalBias = ground.shadowOffset.value = 0.02 * (r / 40);
     }
     const texel = (2 * r) / sun.shadow.mapSize.x;
     const a = Math.round(focus.dot(right) / texel) * texel, b = Math.round(focus.dot(up) / texel) * texel;
-    centre.copy(right).multiplyScalar(a).addScaledVector(up, b).addScaledVector(sunDir, focus.dot(sunDir));
+    next.copy(right).multiplyScalar(a).addScaledVector(up, b).addScaledVector(sunDir, focus.dot(sunDir));
+    if (!fresh && next.equals(centre)) return;
+    centre.copy(next);
+    sun.shadow.needsUpdate = true;
+    const { near, far } = sun.shadow.camera;
+    ground.shadowPush.value.copy(sunDir).multiplyScalar(sun.shadow.bias * (far - near));
     sun.target.position.copy(centre);
     sun.position.copy(centre).addScaledVector(sunDir, 200 + r * 2);
   }

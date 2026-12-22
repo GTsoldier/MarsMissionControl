@@ -1,8 +1,8 @@
 {
-  "width": 1280,
-  "height": 1280,
-  "minHeight": -2926.4999129710513,
-  "maxHeight": -1780.2356039773538,
+  "width": 1728,
+  "height": 1728,
+  "minHeight": -4113.756318093921,
+  "maxHeight": -742.7034404892131,
   "metersPerPixel": 64,
-  "halfSize": 40960
+  "halfSize": 55296
 }

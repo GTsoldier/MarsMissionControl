@@ -1,8 +1,8 @@
 // Tileable ground detail below the 1 m resolution of the DTM, generated once at load.
 // Displacement tile (DETAIL_TILE m): undulations and wind ripples, real geometry shared by GPU mesh and CPU heightAt.
-// Micro tile (MICRO_TILE m): pebbles and grain, normals and colour only.
+// Noise tile (NOISE_TILE m): colour only. Sand, gravel and stones up close are scans (terrainMaterial.js).
 export const DETAIL_TILE = 32;
-export const MICRO_TILE = 3.5;
+export const NOISE_TILE = 3.5;
 
 export function mulberry32(seed) {
   return () => {
@@ -83,41 +83,12 @@ export function createDetailTile(n = 1024) {
   return { n, undulation, ripples, slopes };
 }
 
-/** RGBA per texel: slope dx, slope dz, pebble tone (0 = bare ground, else 0.2..1), grain (-1..1). */
-export function createMicroTile(n = 1024) {
-  const rand = mulberry32(97);
-  const texel = MICRO_TILE / n;
-  const h = new Float32Array(n * n), tone = new Float32Array(n * n), grain = new Float32Array(n * n);
+/** Noise at four scales, -1..1: breaks up colours and the borders between kinds of ground. */
+export function createNoiseTile(n = 1024) {
+  const rand = mulberry32(97), out = new Float32Array(n * n);
   for (const [period, amp] of [[22, 0.5], [61, 0.35], [170, 0.35], [340, 0.3]]) {
     const o = periodicNoise(n, period, rand);
-    for (let i = 0; i < o.length; i++) grain[i] += o[i] * amp;
+    for (let i = 0; i < o.length; i++) out[i] += o[i] * amp;
   }
-  for (let i = 0; i < h.length; i++) h[i] = grain[i] * 0.0035;
-
-  // Pebbles: irregular faceted domes, many small and few large, clustered.
-  const clump = periodicNoise(n, 7, rand);
-  for (let p = 0; p < 9000; p++) {
-    const cx = rand() * n, cy = rand() * n;
-    if (clump[Math.floor(cy) * n + Math.floor(cx)] + 0.35 < rand() * 0.9) continue;
-    const r = Math.min(0.02, 0.0055 / Math.pow(1 - rand() * 0.95, 0.5));
-    const R = r / texel;
-    const a = rand() * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
-    const squash = 0.6 + rand() * 0.4, k3 = rand() * 6.28, k5 = rand() * 6.28, value = 0.2 + rand() * 0.8;
-    const m = Math.ceil(R * 1.3);
-    for (let dy = -m; dy <= m; dy++) {
-      for (let dx = -m; dx <= m; dx++) {
-        const x = (dx * ca + dy * sa) / R, y = (-dx * sa + dy * ca) / (R * squash);
-        const ang = Math.atan2(y, x);
-        const d = Math.hypot(x, y) * (1 + 0.13 * Math.sin(ang * 3 + k3) + 0.08 * Math.sin(ang * 5 + k5));
-        if (d >= 1) continue;
-        const k = ((Math.floor(cy) + dy + n) % n) * n + ((Math.floor(cx) + dx + n) % n);
-        const top = r * 0.8 * Math.sqrt(1 - d * d);
-        if (top > h[k]) { h[k] = top + grain[k] * 0.001; tone[k] = value; }
-      }
-    }
-  }
-  const out = new Float32Array(n * n * 4);
-  gradient(h, n, texel, out, 4, 0);
-  for (let i = 0; i < n * n; i++) { out[i * 4 + 2] = tone[i]; out[i * 4 + 3] = grain[i]; }
   return { n, data: out };
 }

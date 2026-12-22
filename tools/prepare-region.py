@@ -4,18 +4,21 @@ Surroundings of the 2x2 km play area: everything the camera sees beyond the 1 m 
 
 Two nested square maps, both centred on the play area (same crop centre as prepare-dtm.py), row 0 = north:
     region.bin/json   12.3 km wide,  8 m/px   real HiRISE DTM where the strip covers it
-    far.bin/json      81.9 km wide, 64 m/px   Jezero basin out to the crater rim
+    far.bin/json     110.6 km wide, 64 m/px   Jezero crater, its rim and the mountain beyond it
     region-ortho.jpg  brightness of the region map from the HiRISE orthoimage
 
-The HiRISE strip (about 8 x 21 km) is real data. Outside it the basin is SYNTHETIC: a crater with the position,
-diameter and valley breaches of Jezero, so that the rim stands at the right distance and height for every azimuth.
-It is not a measured DEM; swap make_basin() for a CTX/MOLA read to replace it.
+The HiRISE strip (about 8 x 21 km) is real data. Outside it, --basin gives the heights measured by CTX at 20 m
+(USGS, "Mars 2020 Science Investigation CTX DEM Mosaic", public domain, please cite the authors): the whole crater, its
+rim, the valleys and the mountain to the south-east. Only what lies more than 29 km to the west, or 46 km to the south, behind the rim, is not covered:
+there the ground is SYNTHETIC. Without --basin everything outside the strip is synthetic.
+
+Everything is lowered by the curvature of the planet, as seen from the play area.
 
 Heights are Uint16 little endian, in the same absolute elevation as heightmap.json.
 
 Usage:
     tools/.venv/Scripts/python tools/prepare-region.py data-raw/DTEEC_....IMG --ortho data-raw/ESP_..._ORTHO.JP2 \
-        --center-x 3776 --center-y 9920
+        --center-x 3776 --center-y 9920 --basin data-raw/usgs/M20_JezeroCrater_CTXDEM_20m.tif
 """
 import argparse
 import json
@@ -105,8 +108,31 @@ def make_basin(east, north, floor, jx, jy):
     ridges = 0.55 * n.ridged(wx / 5200, wy / 5200, 6) + 0.6 * n.fbm(wx / 2600, wy / 2600, 6) - 0.25
     relief = base + ridges * (60 + 330 * wall * outer) * smooth(0.7, 0.95, t)
     floor_relief = 14 * n.fbm(east / 2600, north / 2600, 5) + 5 * n.fbm(east / 420, north / 420, 4)
-    drop = (east**2 + north**2) / (2 * MARS_R)  # curvature: 240 m at 40 km
-    return floor + relief + floor_relief * (1 - 0.5 * wall) - drop
+    return floor + relief + floor_relief * (1 - 0.5 * wall) - drop(east, north)
+
+
+def drop(east, north):
+    return (east**2 + north**2) / (2 * MARS_R)  # curvature: 240 m at 40 km
+
+
+def align(strip, mask, basin):
+    """Shift (columns, rows) that lays basin over strip, and the height to add to it. Same grid, edges may be empty."""
+    def fine(a, m):
+        return (a - box(a * m, 25) / np.maximum(box(m, 25), 1e-3)) * m
+
+    inner = (box(mask, 3) > 0.995).astype(np.float64)
+    a, b = fine(strip, inner), fine(basin, np.ones_like(basin))
+    link = np.fft.irfft2(np.conj(np.fft.rfft2(b)) * np.fft.rfft2(a), a.shape)
+    reach = 60
+    window = np.roll(link, (reach, reach), (0, 1))[:2 * reach + 1, :2 * reach + 1]
+    row, col = np.unravel_index(window.argmax(), window.shape)
+    dy, dx = row - reach, col - reach
+    moved = np.roll(basin, (dy, dx), (0, 1))
+    r = np.corrcoef(a[inner > 0], np.roll(b, (dy, dx), (0, 1))[inner > 0])[0, 1]
+    up = float(np.median((strip - moved)[inner > 0]))
+    left = (strip - moved)[inner > 0] - up
+    print(f"CTX over HiRISE: {dx} columns, {dy} rows, {up:+.1f} m; correlation {r:.2f}, left over {left.std():.1f} m")
+    return dx, dy, up
 
 
 def push_pull(values, mask):
@@ -137,9 +163,10 @@ def box(a, radius):
     return a
 
 
-def read_square(src, cx, cy, half, px, resampling, nodata_below=None):
-    """Square of px samples, half metres to each side of (cx, cy); samples are pixel centres. Returns data, mask."""
-    win = from_bounds(cx - half, cy - half, cx + half, cy + half, src.transform)
+def read_square(src, cx, cy, half, px, resampling, nodata_below=None, squeeze=1.0):
+    """Square of px samples, half metres to each side of (cx, cy); samples are pixel centres. Returns data, mask.
+    squeeze: metres east in the file for one metre of the play area's projection."""
+    win = from_bounds(cx - half * squeeze, cy - half, cx + half * squeeze, cy + half, src.transform)
     d = src.read(1, window=win, out_shape=(px, px), resampling=resampling, boundless=True, masked=True)
     data = np.ma.filled(d.astype(np.float64), np.nan)
     if nodata_below is not None:
@@ -163,6 +190,7 @@ def main():
     ap.add_argument("--ortho")
     ap.add_argument("--center-x", type=int, required=True)
     ap.add_argument("--center-y", type=int, required=True)
+    ap.add_argument("--basin")
     ap.add_argument("--out", default="public/data")
     a = ap.parse_args()
     out = pathlib.Path(a.out)
@@ -179,10 +207,23 @@ def main():
         jy = (JEZERO_LAT - lat) * deg
         print(f"play area {lat:.3f} N {lon:.3f} E, crater centre {jx/1000:.1f} km E, {jy/1000:.1f} km N")
         maps = {}
-        for name, half, res in (("region", 6144, 8), ("far", 40960, 64)):
+        for name, half, res in (("region", 6144, 8), ("far", 55296, 64)):
             n = int(2 * half / res)
             data, mask = read_square(src, cx, cy, half, n, Resampling.average, -1e6)
             maps[name] = (half, res, data, mask)
+        near = read_square(src, cx, cy, 10240, 1024, Resampling.average, -1e6)
+
+    measured = {}
+    if a.basin:
+        with rasterio.open(a.basin) as src:
+            deg = 3396190.0 * math.pi / 180
+            k = math.cos(math.radians(18.4663))
+            bx, by, squeeze = lon * deg * k, lat * deg, k / math.cos(math.radians(15)) * 3396190.0 / MARS_R
+            dx, dy, up = align(*near, read_square(src, bx, by, 10240, 1024, Resampling.bilinear, -1e6, squeeze)[0])
+            bx, by = bx - dx * 20 * squeeze, by + dy * 20
+            for name, (half, res, _, _) in maps.items():
+                d, m = read_square(src, bx, by, half, int(2 * half / res), Resampling.average if res > 20 else Resampling.cubic, -1e6, squeeze)
+                measured[name] = (d + up, m)
 
     half, res, data, mask = maps["region"]
     floor = float(np.median(data[mask > 0]))
@@ -193,6 +234,19 @@ def main():
         c = (np.arange(n) + 0.5) * res - half
         east, north = np.meshgrid(c, -c)
         syn = make_basin(east, north, floor, jx, jy)
+        data = data - drop(east, north)
+        if name in measured:
+            ctx, seen = measured[name]
+            seen = (box(seen, 2) > 0.995).astype(np.float64)
+            ctx = ctx - drop(east, north)
+            if res < 20:  # what 20 m samples cannot show
+                nz = Noise(77)
+                ctx = ctx + 0.5 * nz.fbm(east / 110, north / 110, 4)
+            else:
+                nz = Noise(77)
+                away = 1 - box(seen, 8)  # rough ground where nothing was measured
+                ctx = ctx * seen + (push_pull(ctx, seen) + 160 * nz.fbm(east / 3000, north / 3000, 6) * away) * (1 - seen)
+            syn = ctx
         feather = max(2, int(200 / res))
         # The stereo match is unreliable along the strip edges (false cliffs): drop the outer 160 m.
         mask = (box(mask, max(1, int(80 / res))) > 0.995).astype(np.float64)

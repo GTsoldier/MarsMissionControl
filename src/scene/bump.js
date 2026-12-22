@@ -1,12 +1,11 @@
-import { Fn, vec2, positionView, normalView, faceDirection } from 'three/tsl';
+import { Fn, vec2, positionView, faceDirection } from 'three/tsl';
 
 // Procedural bump for heights that are not textures (Mikkelsen surface-gradient bump, unnormalised sigma
-// so the height keeps world units at every distance).
-export const proceduralBump = Fn(([h]) => {
+// so the height keeps world units at every distance). n: the normal it starts from, in view space.
+export const proceduralBump = Fn(([h, n]) => {
   const dHdxy = vec2(h.dFdx(), h.dFdy());
   const sigmaX = positionView.dFdx();
   const sigmaY = positionView.dFdy();
-  const n = normalView;
   const r1 = sigmaY.cross(n);
   const r2 = n.cross(sigmaX);
   const det = sigmaX.dot(r1).mul(faceDirection);

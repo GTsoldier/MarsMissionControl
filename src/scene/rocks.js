@@ -1,87 +1,64 @@
 // Rocks over the whole play area. Every 'cell' of a square grid grows the same rocks each time it is visited
 // (seeded by its coordinates), so the field is endless in memory terms and stable: more rocks on slopes, rims and
-// knobs, few on sand. Three size tiers with their own cell size and view distance; LOD by projected size.
+// knobs, few on sand. Four size tiers with their own cell size and view distance; LOD by projected size.
 import * as THREE from 'three/webgpu';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  Fn, attribute, color, vec3, mix, positionWorld, positionGeometry, normalGeometry, normalLocal, normalWorld, smoothstep, varying,
-  mx_fractal_noise_float, mx_noise_float,
+  Fn, attribute, color, vec3, mix, positionWorld, positionGeometry, normalGeometry, normalLocal, normalize, smoothstep, varying,
+  texture, transformNormalToView, mx_fractal_noise_float,
 } from 'three/tsl';
 import { proceduralBump } from './bump.js';
+import { octahedral } from './rockScans.js';
 import { mulberry32 } from './detail.js';
 import { smoothstep as step01 } from './layers.js';
 import { valueNoise } from './heightfield.js';
 
-// Fractured basalt: a convex polytope (intersection of random half-spaces) evaluated radially on a dense
-// icosphere, so faces are flat and edges sharp, then lightly chipped with noise. A flat cut at the base
-// sits in the ground. Dense geometry keeps smooth-normal blending confined to a thin, worn-looking edge.
-function rockGeometry(rand, detail = 3) {
+/** v => v turned by the quaternion q. */
+const rotation = (q) => (v) => v.add(q.xyz.cross(q.xyz.cross(v).add(v.mul(q.w))).mul(2));
+
+/** A scanned rock: the same sphere, each vertex moved to where the scan has the surface. */
+function scannedGeometry(scans, variant, detail) {
   const base = new THREE.IcosahedronGeometry(1, detail);
   base.deleteAttribute('normal');
   base.deleteAttribute('uv');
-  const geo = mergeVertices(base);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-  const planes = [];
-  const nPlanes = 10 + Math.floor(rand() * 7);
-  for (let i = 0; i < nPlanes; i++) {
-    const n = new THREE.Vector3(rand() * 2 - 1, rand() * 1.6 - 0.5, rand() * 2 - 1).normalize();
-    planes.push([n, 0.62 + rand() * 0.38]);
-  }
-  planes.push([new THREE.Vector3(0, -1, 0), 0.3 + rand() * 0.15]); // buried base
-  // Second pass of cuts just inside the first shape: they bevel edges and corners like real fractures.
-  const radius = (d) => {
-    let r = 1.25;
-    for (const [n, k] of planes) { const c = d.dot(n); if (c > 1e-4) r = Math.min(r, k / c); }
-    return r;
-  };
-  const cuts = Array.from({ length: 26 }, () => {
-    const n = new THREE.Vector3(rand() * 2 - 1, rand() * 1.7 - 0.6, rand() * 2 - 1).normalize();
-    return [n, radius(n) * (0.86 + rand() * 0.12)];
-  });
-  planes.push(...cuts);
-  const sx = 0.75 + rand() * 0.55, sy = 0.5 + rand() * 0.45, sz = 0.75 + rand() * 0.55;
+  const geo = mergeVertices(base), pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).normalize();
-    let r = radius(v);
-    // Small chips and strata so faces are not perfectly planar.
-    r *= 1 + Math.sin(v.x * 9.3 + v.y * 4.1) * 0.018 + Math.sin(v.z * 15.7 - v.x * 7.9 + v.y * 3.0) * 0.012;
-    pos.setXYZ(i, v.x * r * sx, v.y * r * sy, v.z * r * sz);
+    v.multiplyScalar(scans.radius(variant, v));
+    pos.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
+  geo.setAttribute('layer', new THREE.BufferAttribute(new Float32Array(pos.count).fill(variant), 1));
   return geo;
 }
 
-function rockMaterial() {
+function rockMaterial(scans) {
   const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.3 });
   // Instance transform: position + uniform scale, and a rotation quaternion.
   mat.positionNode = Fn(() => {
     const place = attribute('place', 'vec4'), q = attribute('spin', 'vec4');
-    const rotate = (v) => v.add(q.xyz.cross(q.xyz.cross(v).add(v.mul(q.w))).mul(2));
+    const rotate = rotation(q);
     normalLocal.assign(rotate(normalGeometry));
     return rotate(positionGeometry.mul(place.w)).add(place.xyz);
   })();
 
   const local = varying(positionGeometry), tone = varying(attribute('spin', 'vec4').x.mul(43.7).fract());
-  const scale = varying(attribute('place', 'vec4').w);
   const w = positionWorld;
   const n = mx_fractal_noise_float(w.mul(3.0), 3, 2.0, 0.5).mul(0.5).add(0.5);
-  const grain = mx_noise_float(w.mul(38.0)).mul(0.5).add(0.5);
-  // Dark vesicular basalt to grey-brown; each rock has its own shade, with lighter weathered patches.
-  let basalt = mix(color(0x3d302a), color(0x6e5a4e), n.mul(0.6).add(tone.mul(0.5)));
-  basalt = mix(basalt, color(0x857465), smoothstep(0.6, 0.9, grain).mul(0.35));
+  // Scan: light, dark and hue around mid grey, laid over the shade of this rock (dark basalt to grey-brown); normals in
+  // the rock's own axes.
+  const at = octahedral(normalize(local)), layer = varying(attribute('layer', 'float')).add(0.5).toInt();
+  const facing = rotation(varying(attribute('spin', 'vec4')))(texture(scans.normal, at).depth(layer).rgb.mul(2).sub(1)).normalize().toVar();
+  const shade = mix(color(0x3d302a), color(0x6e5a4e), n.mul(0.35).add(tone.mul(0.75)));
+  const bare = shade.mul(texture(scans.colour, at).depth(layer).rgb.div(0.214).mul(0.85).add(0.15));
   // Dust settles on upward faces and climbs from the ground line.
-  const dusty = smoothstep(0.45, 0.95, normalWorld.y).mul(0.55).max(smoothstep(0.12, -0.25, local.y).mul(0.6));
-  mat.colorNode = mix(basalt, color(0xa07152), dusty.mul(n.mul(0.6).add(0.55)));
-  // Bump in world metres: ~1 cm pitting plus fine horizontal strata.
-  const h = mx_fractal_noise_float(w.mul(7.0), 3, 2.1, 0.5).mul(0.008)
-    .add(mx_noise_float(w.mul(vec3(3.0, 60.0, 3.0))).mul(0.0015))
-    .add(mx_fractal_noise_float(w.mul(2.2), 3, 2.2, 0.55).mul(smoothstep(0.2, 0.9, scale)).mul(0.045)); // scars on boulders
-  mat.normalNode = proceduralBump(h);
+  const dust = smoothstep(0.5, 0.97, facing.y).mul(0.5).max(smoothstep(0.1, -0.2, local.y).mul(0.6));
+  mat.colorNode = mix(bare, color(0xa07152), dust.mul(n.mul(0.7).add(0.5)));
+  const pits = mx_fractal_noise_float(w.mul(9.0), 3, 2.3, 0.5).mul(0.004); // finer than the scan, on boulders
+  mat.normalNode = proceduralBump(pits, transformNormalToView(facing));
   return mat;
 }
 
-const VARIANTS = 6;
 // Smallest projected radius (pixels at 1080p) for each mesh detail; below the last one the rock is not drawn.
 const LODS = [
   { detail: 16, px: 130, cast: true, max: 64 },
@@ -95,27 +72,29 @@ const TIERS = [
   { cell: 64, range: 1100, perCell: 5, sizes: [0.42, 1.9], tail: 2.6 },
   { cell: 16, range: 170, perCell: 24, sizes: [0.13, 0.42], tail: 1.9 },
   { cell: 4, range: 42, perCell: 20, sizes: [0.035, 0.13], tail: 1.7 },
+  { cell: 2, range: 15, perCell: 34, sizes: [0.011, 0.035], tail: 1.6 }, // only for the eye
 ];
 
 /**
- * exclude: [x, z, radius] areas kept clear of anything bigger than a pebble.
+ * scans: from loadRockScans(). exclude: [x, z, radius] areas kept clear of anything bigger than a pebble.
  * placed: hand-placed rocks [x, z, size, yaw].
- * Call group.userData.update(camera, viewportHeight) before each render.
+ * Call group.userData.update(camera, viewportHeight) before each render: true if the rocks drawn have changed.
  */
-export function createRocks(field, { exclude = [], placed = [], seed = 7 } = {}) {
+export function createRocks(field, scans, { exclude = [], placed = [], seed = 7 } = {}) {
   const group = new THREE.Group();
   group.name = 'rocks';
-  const mat = rockMaterial();
+  const mat = rockMaterial(scans);
   const half = field.size / 2 - 2;
 
   const batches = []; // [variant][lod]
-  for (let v = 0; v < VARIANTS; v++) {
+  for (let v = 0; v < scans.count; v++) {
     batches.push(LODS.map((lod) => {
-      const src = rockGeometry(mulberry32(seed * 1000 + v), lod.detail);
+      const src = scannedGeometry(scans, v, lod.detail);
       const geo = new THREE.InstancedBufferGeometry();
       geo.setIndex(src.index);
       geo.setAttribute('position', src.attributes.position);
       geo.setAttribute('normal', src.attributes.normal);
+      geo.setAttribute('layer', src.attributes.layer);
       const place = new THREE.InstancedBufferAttribute(new Float32Array(lod.max * 4), 4).setUsage(THREE.DynamicDrawUsage);
       const spin = new THREE.InstancedBufferAttribute(new Float32Array(lod.max * 4), 4).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('place', place);
@@ -136,7 +115,7 @@ export function createRocks(field, { exclude = [], placed = [], seed = 7 } = {})
     q.setFromEuler(e);
     const y = field.heightAt(x, z) - size * sink;
     // top: how far it stands above the ground.
-    return { x, y, z, size, top: size * (0.62 - sink), variant: Math.floor(rand() * VARIANTS), q: [q.x, q.y, q.z, q.w] };
+    return { x, y, z, size, top: size * (0.62 - sink), variant: Math.floor(rand() * scans.count), q: [q.x, q.y, q.z, q.w] };
   }
 
   function density(x, z) {
@@ -196,7 +175,7 @@ export function createRocks(field, { exclude = [], placed = [], seed = 7 } = {})
   group.userData.update = (camera, viewportHeight) => {
     camera.updateMatrixWorld();
     m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    if (viewportHeight === lastHeight && m.equals(last)) return;
+    if (viewportHeight === lastHeight && m.equals(last)) return false;
     last.copy(m); lastHeight = viewportHeight;
     frustum.setFromProjectionMatrix(m, camera.coordinateSystem, camera.reversedDepth);
     eye.setFromMatrixPosition(camera.matrixWorld);
@@ -232,6 +211,7 @@ export function createRocks(field, { exclude = [], placed = [], seed = 7 } = {})
         }
       }
     }
+    return true;
   };
   group.userData.count = () => batches.flat().reduce((n, b) => n + b.count, 0);
   /** Points of a rock's shape for a convex collider: metres, before its rotation and position. */

@@ -34,13 +34,7 @@ const BODY_RADIUS = 2.1; // metres around the rover not used as ground
  */
 export function createRoverCameras({ renderer, scene, rover, sim, field, rocks, terrain, lighting, hide, exposure, beforeShot, pose }) {
   const flip = !renderer.backend.isWebGPUBackend; // WebGL reads pictures bottom row first
-  const head = new THREE.Vector3(0.42, 2.1, 0.75); // in the rover's frame; measured on the model below
-  const top = rover.getObjectByName('top');
-  if (top) {
-    rover.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(top);
-    rover.worldToLocal(box.getCenter(head));
-  }
+  const head = rover.userData.head ?? new THREE.Vector3(0.42, 2.1, 0.75); // in the rover's frame
 
   const camera = new THREE.PerspectiveCamera(60, 4 / 3, NEAR, FAR);
   const targets = new Map(); // by size

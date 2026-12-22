@@ -16,7 +16,7 @@ Serve un browser con WebGPU (Chrome, Edge, Safari recenti); altrimenti si usa We
 ## Stato
 
 Tappa 1 (terreno navigabile): 2x2 km di Jezero a 1 m di risoluzione, camera libera, rocce, dintorni fino al bordo del cratere.
-Dentro la striscia HiRISE (circa 8x21 km) il rilievo è reale; il bordo del cratere all'orizzonte è ricostruito.
+Dentro la striscia HiRISE (circa 8x21 km) il rilievo è reale; fuori, il cratere con il suo bordo e i monti all'orizzonte vengono dal DEM CTX a 20 m dell'USGS. Solo oltre la copertura del DEM (più di 29 km a ovest, 46 km a sud) il terreno è inventato.
 
 Tappa 2 (rover con fisica): sei ruote con sospensione rocker-bogie, slittamento e insabbiamento sulla sabbia scura,
 ribaltamento oltre circa 30°, solchi e polvere.
@@ -44,3 +44,5 @@ Il piano completo è nel documento "Mars Mission Control — piano v1".
 
 - Modello 3D del rover: NASA/JPL-Caltech (nasa3d.arc.nasa.gov)
 - HiRISE DTM e ortoimmagini: NASA/JPL-Caltech/University of Arizona
+- Cratere e orizzonte: Mars 2020 Science Investigation CTX DEM Mosaic, USGS Astrogeology (immagini CTX: NASA/JPL-Caltech/MSSS)
+- Rocce e materiali del suolo scansionati: Poly Haven (CC0)

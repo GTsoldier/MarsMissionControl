@@ -1,7 +1,7 @@
 // Keeps the frame rate on weaker GPUs by lowering the internal resolution, never the scene content.
-// Reacts to frame intervals averaged over a second; steps down quickly, steps up slowly and only a few times,
+// Reacts to frame intervals averaged over 60 frames; steps down quickly, steps up slowly and only a few times,
 // so it cannot oscillate.
-export function createAdaptiveResolution(renderer, { target = 60, min = 0.55, maxPixelRatio = 2 } = {}) {
+export function createAdaptiveResolution(renderer, { min = 0.55, maxPixelRatio = 2 } = {}) {
   const full = Math.min(window.devicePixelRatio, maxPixelRatio);
   let scale = 1, sum = 0, n = 0, calm = 0, raises = 0, last = 0;
 
@@ -13,10 +13,11 @@ export function createAdaptiveResolution(renderer, { target = 60, min = 0.55, ma
 
   return {
     get scale() { return scale; },
-    tick(now) {
+    /** target: pictures per second expected now; 0 = this one says nothing (paused or slowed down on purpose). */
+    tick(now, target = 60) {
       const dt = now - last;
       last = now;
-      if (dt <= 0 || dt > 250) return; // hidden tab or first frame
+      if (!target || dt <= 0 || dt > 250) { n = Math.min(n, 0); sum = 0; return; } // hidden tab or first frame
       if (++n <= 0) return;
       sum += dt;
       if (n < 60) return;

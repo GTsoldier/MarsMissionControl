@@ -1,7 +1,8 @@
 // TSL side of the field: the same height function as heightfield.js, plus slopes and relief shadows.
 import {
-  Fn, If, float, int, ivec2, vec4, texture, textureLoad, textureLevel, smoothstep, mix, floor, max, abs, positionWorld,
+  Fn, If, uniform, float, int, ivec2, vec4, texture, textureLoad, textureLevel, smoothstep, mix, floor, max, abs, positionWorld,
 } from 'three/tsl';
+import { Vector3 } from 'three/webgpu';
 import { DETAIL_TILE } from './detail.js';
 import { BASE_BLEND, REGION_BLEND } from './heightfield.js';
 
@@ -107,5 +108,10 @@ export function createGroundNodes(field, tex) {
     return mix(float(1), lit, regionWeight(p));
   })();
 
-  return { height, slope, reliefLight, reliefLightAt, baseUV, regionUV, farUV, baseWeight, regionWeight };
+  /** Normal offset of the sun's shadow map in use (lighting.js). */
+  const shadowOffset = uniform(0.02);
+  /** What undoes the depth bias of the shadow map, in metres away from the sun. */
+  const shadowPush = uniform(new Vector3());
+
+  return { shadowOffset, shadowPush, height, slope, reliefLight, reliefLightAt, baseUV, regionUV, farUV, baseWeight, regionWeight };
 }

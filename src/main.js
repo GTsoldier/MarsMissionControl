@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { SHOTS, HERO_SPOT, HERO_ROCKS, findCrest } from './shots.js';
 import { createProceduralField, loadHeightfield } from './scene/heightfield.js';
+import { loadAtlas } from './scene/atlas.js';
 import { createGroundTextures } from './scene/groundTextures.js';
 import { createGroundNodes } from './scene/groundNodes.js';
 import { createTerrain } from './scene/terrain.js';
@@ -12,6 +13,7 @@ import { createHazardOverlay } from './scene/hazardOverlay.js';
 import { createLighting } from './scene/lighting.js';
 import { computeSunPath } from './scene/sunPath.js';
 import { createRocks } from './scene/rocks.js';
+import { loadRockScans } from './scene/rockScans.js';
 import { createTracks } from './scene/tracks.js';
 import { createWheelDust } from './scene/wheelDust.js';
 import { loadRover, updateRover } from './rover/loadRover.js';
@@ -31,6 +33,7 @@ import { pickGround } from './core/pickGround.js';
 import { mountInterface } from './ui/App.jsx';
 import { createPipeline } from './post/pipeline.js';
 import { ExplorerCamera } from './camera/explorer.js';
+import { createFramePacer } from './core/framePacer.js';
 import { createAdaptiveResolution } from './core/adaptiveResolution.js';
 import { createPerfProbe, benchmark, benchmarkMap } from './debug/perf.js';
 
@@ -87,7 +90,8 @@ const fixedSun = params.has('shot') || !!saveName;
 const sunPathReady = fixedSun ? null : computeSunPath([field.layers.region, field.layers.base])
   .catch((err) => { console.warn('no moving relief shadows', err); return null; });
 loading(0.45, 'Preparo il terreno');
-const textures = { ...createGroundTextures(field), ortho, regionOrtho };
+const [soil, scans] = await Promise.all([loadAtlas('/data/soil.jpg', 2, 2, { repeat: true, anisotropy: 8 }), loadRockScans()]);
+const textures = { ...createGroundTextures(field), ortho, regionOrtho, soil };
 const ground = createGroundNodes(field, textures);
 
 // The whole shot (camera, sun, rover, hero rocks) is turned as one around the rover.
@@ -107,7 +111,7 @@ const knowledge = new Knowledge(field), hazards = createHazardOverlay(knowledge)
 const terrain = createTerrain(field, ground, textures, { quality: Number(params.get('quality') ?? 170), paint: hazards.paint });
 scene.add(terrain);
 
-const rocks = createRocks(field, {
+const rocks = createRocks(field, scans, {
   exclude: [[crest.x, crest.z, 3.2]],
   placed: HERO_ROCKS.map(([x, z, size, r]) => {
     const v = turn(new THREE.Vector3(x, 0, z));
@@ -222,15 +226,32 @@ window.addEventListener('resize', () => {
 
 // Everything that depends on the camera, then the draw.
 const forward = new THREE.Vector3(), focus = new THREE.Vector3();
+const pose = new Float64Array(7), poseBefore = new Float64Array(7), viewBefore = new THREE.Matrix4(), lensBefore = new THREE.Matrix4();
+let moving = true, still = 0, hourBefore = null;
+/** Whether camera, rover, sun or dust have moved since the last picture. */
+function watchMovement() {
+  camera.updateMatrixWorld();
+  rover.position.toArray(pose, 0);
+  rover.quaternion.toArray(pose, 3);
+  const same = viewBefore.equals(camera.matrixWorld) && lensBefore.equals(camera.projectionMatrix) && pose.every((v, i) => Math.abs(v - poseBefore[i]) < 1e-6)
+    && sunHour === hourBefore && !session.free.active && mission.phase !== 'run' && !cameras.busy;
+  viewBefore.copy(camera.matrixWorld);
+  lensBefore.copy(camera.projectionMatrix);
+  poseBefore.set(pose);
+  hourBefore = sunHour;
+  still = same ? still + 1 : 0;
+  moving = still < 4;
+}
 function renderFrame() {
+  watchMovement();
   sky.mesh.position.copy(camera.position);
   camera.getWorldDirection(forward);
   const reach = THREE.MathUtils.clamp(explorer.now.dist * 1.6, 40, 320);
   focus.copy(camera.position).addScaledVector(forward.setY(0).normalize(), Math.min(explorer.now.dist, reach) * 0.8);
   focus.y = field.coarseAt(focus.x, focus.z);
-  lighting.followShadows(focus, reach);
   terrain.userData.update(camera);
-  rocks.userData.update(camera, renderer.domElement.height);
+  const others = rocks.userData.update(camera, renderer.domElement.height);
+  lighting.followShadows(focus, reach, moving || others);
   // Looking down from altitude there is no bright sky in frame: open up a little when the sun is low.
   const high = THREE.MathUtils.smoothstep(explorer.altitude, 15, 160) * THREE.MathUtils.smoothstep(25 - elevation, 0, 15);
   renderer.toneMappingExposure = exposure * (1 + 0.55 * high);
@@ -262,11 +283,13 @@ async function saveShot(name) {
 
 if (import.meta.env.DEV) {
   window.__capture = saveShot;
-  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, clock, forecaster, knowledge, cameras, hazards, route, world };
+  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, clock, forecaster, knowledge, cameras, hazards, route, world, get pacer() { return pacer; }, get moving() { return moving; } };
 }
 if (perf) {
-  window.__bench = (n) => benchmark(renderer, drawFrame, n);
-  window.__benchMap = (altitudes, n) => benchmarkMap(renderer, drawFrame, explorer, {
+  // Measured as if something were moving (shadows redrawn); __bench(n, true) as the still scene it is.
+  const busyFrame = () => { still = -1; drawFrame(); };
+  window.__bench = (n, idle) => benchmark(renderer, idle ? drawFrame : busyFrame, n);
+  window.__benchMap = (altitudes, n) => benchmarkMap(renderer, busyFrame, explorer, {
     rover: [crest.x, crest.z], craterFloor: [0, 0], northEast: [700, -700], west: [-850, 100], south: [200, 850],
   }, altitudes, n);
 }
@@ -274,12 +297,15 @@ if (perf) {
 // ?capture=1 renders a few frames then stops, so headless screenshots don't fight the render loop.
 const capture = params.get('capture') === '1';
 const perfTick = perf ? createPerfProbe(renderer) : null;
+// ?fps=0 draws at every refresh of the display.
+const pacer = capture || perf || params.get('fps') === '0' ? null : createFramePacer();
 const adaptive = fixedSize || perf || params.get('adaptive') === '0' ? null : createAdaptiveResolution(renderer);
 let frames = 0, lastTime = 0;
 renderer.setAnimationLoop((time) => {
+  if (pacer && !pacer.tick(time, moving)) return;
   advance((time - lastTime) / 1000);
   lastTime = time;
-  adaptive?.tick(time);
+  adaptive?.tick(time, !pacer ? 60 : pacer.full ? Math.min(60, pacer.rate) : 0);
   renderFrame();
   perfTick?.();
   frames++;

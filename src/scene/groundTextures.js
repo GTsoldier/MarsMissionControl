@@ -1,6 +1,6 @@
 // GPU copies of the field: heights, slopes, surface classes, detail tiles and relief shadows.
 import * as THREE from 'three/webgpu';
-import { createMicroTile } from './detail.js';
+import { createNoiseTile } from './detail.js';
 
 const nativeHalf = typeof Float16Array !== 'undefined';
 
@@ -57,7 +57,7 @@ export function createGroundTextures(field) {
     disp[i * 2] = detail.undulation[i];
     disp[i * 2 + 1] = detail.ripples[i];
   }
-  const micro = createMicroTile();
+  const noise = createNoiseTile();
   const tile = { mips: true, repeat: true };
   return {
     height: { base: height(base), region: height(region), far: height(far) },
@@ -65,7 +65,7 @@ export function createGroundTextures(field) {
     surface: dataTexture(cls, base.n, THREE.RGBAFormat, THREE.UnsignedByteType, { mips: true }),
     detailHeight: dataTexture(toHalf(disp), detail.n, THREE.RGFormat, THREE.HalfFloatType, { repeat: true }),
     detailSlope: dataTexture(toHalf(detail.slopes), detail.n, THREE.RGBAFormat, THREE.HalfFloatType, tile),
-    micro: dataTexture(toHalf(micro.data), micro.n, THREE.RGBAFormat, THREE.HalfFloatType, tile),
+    noise: dataTexture(toHalf(noise.data), noise.n, THREE.RedFormat, THREE.HalfFloatType, tile),
   };
 }
 

@@ -3,10 +3,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
   color, mix, normalWorld, smoothstep, positionWorld, mx_noise_float, texture, uv, float, clamp,
-  materialRoughness, materialMetalness, uniform, vec4, positionGeometry,
+  materialRoughness, materialMetalness, uniform, vec4, positionGeometry, attribute,
 } from 'three/tsl';
 import { createRover } from './rover.js';
 import { createRig } from './rig.js';
+import { mergeParts } from './mergeParts.js';
 
 // Real Perseverance length is about 3 m; the NASA model's units and axes are normalised to that.
 const ROVER_LENGTH = 3.0;
@@ -20,8 +21,9 @@ const toRover = uniform(new THREE.Matrix4());
  * Dust is matte: where it lies, metalness drops and roughness rises. Bare metal is also roughened,
  * since the rover's aluminium is bead-blasted and sand-scoured (mirror-like metal reads as black in a dim sky).
  * baseDust: dust everywhere (wheels get much more, from driving). moving: skinned parts, whose dust turns with them.
+ * baked: colour, roughness and metalness come from the vertices (mergeParts.js).
  */
-function dustify(src, { baseDust = 0.1, tint = null, moving = false } = {}) {
+function dustify(src, { baseDust = 0.1, tint = null, moving = false, baked = false } = {}) {
   const mat = new THREE.MeshStandardNodeMaterial({
     roughness: src.roughness ?? 0.6,
     metalness: src.metalness ?? 0,
@@ -39,15 +41,15 @@ function dustify(src, { baseDust = 0.1, tint = null, moving = false } = {}) {
   if (src.color) mat.color.copy(src.color);
   if (tint) mat.color.set(tint);
   if (src.emissive) mat.emissive.copy(src.emissive);
-  const base = src.map ? texture(src.map, uv()).rgb.mul(mat.color) : color(mat.color);
+  const base = baked ? attribute('tint', 'vec3') : src.map ? texture(src.map, uv()).rgb.mul(mat.color) : color(mat.color);
   const top = smoothstep(0.3, 0.95, normalWorld.y);
   const speckle = mx_noise_float((moving ? positionGeometry : toRover.mul(vec4(positionWorld, 1)).xyz).mul(20.0)).mul(0.5).add(0.5);
   const dust = clamp(top.mul(0.35).add(speckle.mul(0.08)).add(baseDust), 0, 0.85);
   mat.colorNode = mix(base, color(0xb27350), dust);
   if (!src.transparent) {
-    const metal = materialMetalness;
+    const metal = baked ? attribute('finish', 'vec2').y : materialMetalness, rough = baked ? attribute('finish', 'vec2').x : materialRoughness;
     mat.metalnessNode = metal.mul(float(1).sub(dust.mul(1.1))).clamp(0, 1);
-    mat.roughnessNode = mix(materialRoughness.max(metal.mul(0.5)), float(0.95), dust);
+    mat.roughnessNode = mix(rough.max(metal.mul(0.5)), float(0.95), dust);
   }
   mat.name = src.name;
   return mat;
@@ -119,6 +121,12 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   // Moving suspension and wheels. Not available with a corrected forward axis (?roverRot), a debug option.
   const rig = rotationY === 0 ? createRig(model) : null;
 
+  // Where the pictures are taken from: measured before the parts lose their names.
+  const head = model.getObjectByName('top');
+  const cameraHead = head && new THREE.Box3().setFromObject(head).getCenter(new THREE.Vector3());
+  // Only with the rig, which has already taken the wheels and the suspension apart.
+  const merged = rig && dust ? mergeParts(model, (side) => new THREE.MeshStandardMaterial({ name: 'plain', side })) : null;
+
   // The six wheels are one subtree: bare aluminium with titanium spokes, heavily dusted from driving.
   // The model's dark anodised tread reads as black rubber under a dim sky, so it is lightened there.
   const wheelRoot = model.getObjectByName('Wheels_objs');
@@ -136,7 +144,7 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
         if (!cache.has(key)) {
           cache.set(key, wheel
             ? dustify(m, { baseDust: 0.32, tint: m.name.startsWith('aluminum_black') ? 0x8f8a84 : null, moving: !!rig })
-            : dustify(m));
+            : dustify(m, { baked: m.name === 'plain' }));
         }
         return cache.get(key);
       });
@@ -149,6 +157,8 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   rover.add(model);
   rover.userData.source = 'nasa';
   rover.userData.rig = rig;
+  rover.userData.head = cameraHead;
+  if (merged) console.info(`rover parts: ${merged.from} drawn as ${merged.to}`);
   rover.userData.meshCount = cache.size;
   return rover;
 }
