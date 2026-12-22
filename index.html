@@ -7,13 +7,19 @@
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       canvas { display: block; }
-      #label, #credits { position: fixed; left: 0; right: 0; text-align: center; color: #f3d6b8; font: 11px/1.4 system-ui, sans-serif; pointer-events: none; }
-      #label { top: 48%; font-size: 14px; }
+      #credits { position: fixed; left: 0; right: 0; text-align: center; color: #f3d6b8; font: 11px/1.4 system-ui, sans-serif; pointer-events: none; }
+      #loading { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; gap: 14px; justify-items: center; color: #e3eaf0; font: 13px/1.4 system-ui, sans-serif;
+        background: radial-gradient(120% 70% at 50% 108%, #7b4f3b 0%, #2a1a17 48%, #0b0706 100%); transition: opacity .9s; }
+      #loading.done { opacity: 0; pointer-events: none; }
+      #loading b { font-size: 26px; font-weight: 600; }
+      #loading div { width: 220px; height: 2px; background: #ffffff26; }
+      #loading i { display: block; height: 100%; width: 100%; background: #5eead4; transform: scaleX(.04); transform-origin: left; transition: transform .4s; }
+      #loading span { color: #c9b5a6; }
       #credits { bottom: 8px; opacity: .7; text-shadow: 0 1px 2px #000; }
     </style>
   </head>
   <body>
-    <div id="label">Jezero · carico il terreno…</div>
+    <div id="loading" role="status"><b>Mars Mission Control</b><div><i></i></div><span>Mi collego a Jezero</span></div>
     <div id="credits">Modello 3D del rover: NASA/JPL-Caltech<span id="credit-terrain"> · Terreno: HiRISE, NASA/JPL/University of Arizona</span></div>
     <script type="module" src="/src/main.js"></script>
   </body>

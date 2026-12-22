@@ -1,29 +1,33 @@
 // Panels of the other phases: briefing, signal travelling, execution, report, free driving.
+import { useState } from 'react';
 import { TIME_SCALES } from '../sim/clock.js';
 import { airTemperature, clockText } from '../sim/sol.js';
 import { SAFE_LEVEL, level } from '../sim/systems.js';
-import { FAILURES, NOTES, commandName, hours, meters, num } from './format.js';
+import { BRIEFINGS, FAILURES, NOTES, commandName, hours, meters, num } from './format.js';
+import { HowTo } from './Menu.jsx';
 import { FilmRoll } from './Photos.jsx';
 import { Rows } from './Planner.jsx';
 
 export function Briefing({ mission, session }) {
+  const [help, setHelp] = useState(false), { def } = mission;
   return (
-    <section className="card panel">
-      <span className="caption">Missione 1 · Primo sol</span>
-      <h1>Porta il rover al masso, a {meters(mission.goalDistance)}</h1>
-      <p>Il rover è su Marte: un tuo comando ci mette più di dieci minuti ad arrivare. Non puoi guidarlo in diretta. Prepari un piano, lo invii e scopri dopo com’è andata.</p>
-      <ol>
-        <li><b>Pianifica.</b> Clicca sul terreno per segnare i punti da raggiungere. Un rover trasparente mostra cosa dovrebbe succedere.</li>
-        <li><b>Guarda dove vai.</b> Conosci rocce e sabbia solo dove il rover ha fotografato. Le foto disegnano sul terreno la mappa dei rischi.</li>
-        <li><b>Invia</b> prima che la finestra radio si chiuda, o il rover resta fermo un sol, cioè un giorno marziano.</li>
-        <li><b>Risparmia energia.</b> Il generatore nucleare ricarica piano: se alle 17 la batteria è sotto il {num(SAFE_LEVEL * 100)} %, perdi un sol.</li>
-        <li><b>Leggi il rapporto</b> e correggi il piano nel sol successivo.</li>
-      </ol>
-      <div className="actions">
-        <button className="primary" onClick={() => mission.openPlanning()}>Prepara il piano</button>
-        <button onClick={() => session.startFree()}>Prova prima a guidarlo</button>
-      </div>
-    </section>
+    <>
+      <section className="card panel">
+        <span className="caption">{def.number ? `Missione ${def.number} · ` : ''}{def.name}</span>
+        <h1>{def.endless ? `Primo obiettivo a ${meters(mission.goalDistance)}` : def.goal}</h1>
+        {BRIEFINGS[mission.id].map((text) => <p key={text}>{text}</p>)}
+        {def.stars && <ul className="goals">{def.stars.map((s) => <li key={s.text}><b aria-hidden="true">★</b>{s.text}</li>)}</ul>}
+        <div className="actions">
+          <button className="primary" onClick={() => mission.openPlanning()}>Prepara il piano</button>
+          <button onClick={() => setHelp(true)}>Come si gioca</button>
+        </div>
+        <div className="actions">
+          <button onClick={() => session.startFree()}>Prova prima a guidarlo</button>
+          <button onClick={() => mission.openMenu()}>Menu</button>
+        </div>
+      </section>
+      {help && <HowTo onClose={() => setHelp(false)} />}
+    </>
   );
 }
 
@@ -82,6 +86,18 @@ export function Execution({ mission, session }) {
   );
 }
 
+/** What comes after a report: another sol, or the end of the mission. */
+function Onward({ mission, next }) {
+  const { report: r, def } = mission;
+  return (
+    <div className="actions">
+      {r.complete || r.loss
+        ? <button className="primary" onClick={() => mission.finish()}>Fine missione</button>
+        : <button className="primary" onClick={() => mission.openPlanning()}>{r.reached && def.endless ? `Nuovo obiettivo, sol ${next}` : `Pianifica il sol ${next}`}</button>}
+    </div>
+  );
+}
+
 export function Report({ mission, session }) {
   const r = mission.report;
   if (r.missed) {
@@ -90,16 +106,18 @@ export function Report({ mission, session }) {
         <span className="caption">Rapporto · sol {r.sol}</span>
         <h1 className="warn">Finestra chiusa, nessun comando inviato</h1>
         <p>Il rover è rimasto fermo per tutto il sol. {r.planned ? 'Il piano era pronto ma non è partito: ' : ''}premi “Invia al rover” prima che il conto alla rovescia finisca. La batteria intanto si è ricaricata.</p>
-        <div className="actions"><button className="primary" onClick={() => mission.openPlanning()}>Pianifica il sol {r.sol + 1}</button></div>
+        <Onward mission={mission} next={r.sol + 1} />
       </section>
     );
   }
   const next = mission.sol + (r.safe ? 2 : 1);
   const f = r.failure ? FAILURES[r.failure.reason] : r.reached ? null : r.stuck ? FAILURES.stuck : r.miss > 3 ? FAILURES.astray : null;
-  const tone = r.lost ? 'bad' : r.reached ? 'good' : f ? 'warn' : '';
-  const title = r.reached ? `Obiettivo raggiunto al sol ${r.sol}` : f ? f.title : 'Piano completato';
-  const text = r.lost ? f.advice
-    : r.reached ? 'Il rover è accanto al masso. Puoi puntare al prossimo, più lontano.'
+  const { def } = mission, tone = r.lost ? 'bad' : r.reached ? 'good' : f ? 'warn' : '';
+  const title = r.complete && def.photo ? 'Il panorama è arrivato a Terra' : r.reached ? `Obiettivo raggiunto al sol ${r.sol}` : f ? f.title : 'Piano completato';
+  const text = r.lost ? (def.forgiving ? 'In una missione vera sarebbe finita qui. In questa prova il rover torna dov’era al mattino.' : f.advice)
+    : r.complete ? (def.photo ? 'È il primo panorama a colori della missione. Obiettivo completato.' : 'Il rover è sulla cima, contro il cielo.')
+    : r.waiting ? 'Il panorama è ancora a bordo: aggiungi “Trasmetti” al prossimo piano.'
+    : r.reached ? (def.endless ? 'Il rover è accanto al masso. Puoi puntare al prossimo, più lontano.' : 'Il rover è al posto giusto. Ora scatta un panorama da qui e trasmettilo.')
       : `${f ? `${f.advice} ` : ''}Mancano ${meters(r.away)} all’obiettivo.`;
   const status = { done: 'eseguito', failed: 'interrotto', pending: 'non eseguito', running: 'interrotto' };
   return (
@@ -126,10 +144,7 @@ export function Report({ mission, session }) {
       </ul>
       {r.aboard > 0 && <p className="warn">Foto ancora a bordo: {r.aboard}. Partiranno con il prossimo “Trasmetti”.</p>}
       <p className="note"><span className="swatch planned" /> previsto <span className="swatch driven" /> reale · arrivo a {meters(r.miss)} dal punto previsto</p>
-      <div className="actions">
-        {!r.lost && <button className="primary" onClick={() => mission.openPlanning()}>{r.reached ? `Nuovo obiettivo, sol ${next}` : `Pianifica il sol ${next}`}</button>}
-        {(r.lost || r.reached) && <button className={r.lost ? 'primary' : ''} onClick={() => mission.restart()}>Ricomincia da capo</button>}
-      </div>
+      <Onward mission={mission} next={next} />
     </section>
   );
 }

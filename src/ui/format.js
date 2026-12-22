@@ -37,6 +37,18 @@ export const FAILURES = {
   power: { title: 'Batteria scarica: comandi interrotti', advice: 'Guida e foto consumano più di quanto entra. Accorcia il piano o aggiungi un’attesa per ricaricare.' },
   rolled: { title: 'Rover ribaltato', advice: 'Da Terra non si può raddrizzare. Oltre 30° di pendenza laterale si rovescia.' },
 };
+export const BRIEFINGS = {
+  first: ['Il rover è appena arrivato su Marte e non puoi guidarlo in diretta: un comando impiega più di dieci minuti. Prepara un piano, invialo, leggi com’è andata.', 'La strada fino al masso è già stata fotografata durante la discesa. Qui puoi sbagliare: è una prova.'],
+  crest: ['Dall’orbita la strada diritta sembra buona. Ma da lassù la sabbia soffice e le rocce piccole non si vedono.', 'Perdi se il rover si insabbia, si ribalta o va in safe mode.'],
+  explore: ['Un masso dopo l’altro, sempre più lontano, su terreno che nessuno ha mai visto da vicino. Finisce solo se il rover si ribalta.'],
+};
+/** Why a mission is lost. */
+export const LOSSES = {
+  rolled: { title: 'Rover ribaltato: missione finita', advice: 'Oltre 30° di pendenza laterale si rovescia, e da Terra non si può raddrizzare.' },
+  stuck: { title: 'Rover insabbiato: missione finita', advice: 'La sabbia scura è una trappola: fotografala prima e giraci attorno.' },
+  safe: { title: 'Safe mode: missione finita', advice: 'La batteria è scesa troppo. Dividi la strada in tappe più corte e lascia riposare il rover.' },
+  late: { title: 'I sol sono finiti', advice: 'Il rover non è arrivato in tempo. Servono circa 80 m al sol: usa ogni finestra.' },
+};
 export const FORECAST_PROBLEMS = {
   rock: 'Roccia alta sulla strada: si fermerà lì davanti',
   tilt: 'Pendio troppo ripido: si fermerà per sicurezza', slip: 'Sabbia soffice: si fermerà per sicurezza', stuck: 'Rischia di insabbiarsi',

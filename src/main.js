@@ -22,9 +22,11 @@ import { createPilot, createRouter } from './sim/route.js';
 import { createRoverCameras } from './vision/roverCameras.js';
 import { Knowledge } from './sim/knowledge.js';
 import { createForecaster } from './sim/forecast.js';
+import { MISSIONS } from './game/missions.js';
 import { Mission, searchGoal } from './game/mission.js';
 import { Session } from './game/session.js';
 import { createPlanOverlay } from './scene/planOverlay.js';
+import { loading, loaded } from './core/loading.js';
 import { pickGround } from './core/pickGround.js';
 import { mountInterface } from './ui/App.jsx';
 import { createPipeline } from './post/pipeline.js';
@@ -52,7 +54,9 @@ renderer.toneMappingExposure = shot.exposure;
 renderer.shadowMap.enabled = params.get('shadows') !== '0';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
+loading(0.1, 'Accendo le camere');
 await renderer.init();
+loading(0.15, 'Scarico la mappa di Jezero');
 console.info('backend', renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2');
 
 const scene = new THREE.Scene();
@@ -82,6 +86,7 @@ field ??= createProceduralField();
 const fixedSun = params.has('shot') || !!saveName;
 const sunPathReady = fixedSun ? null : computeSunPath([field.layers.region, field.layers.base])
   .catch((err) => { console.warn('no moving relief shadows', err); return null; });
+loading(0.45, 'Preparo il terreno');
 const textures = { ...createGroundTextures(field), ortho, regionOrtho };
 const ground = createGroundNodes(field, textures);
 
@@ -92,6 +97,7 @@ const turn = (v) => v.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 const sunDir = sunVector(shot.sun[0], shot.sun[1] + spot.yaw);
 const crest = findCrest(field, spot);
 
+loading(0.6, 'Calcolo la luce del sol');
 const sky = createMarsSky();
 const lighting = createLighting(renderer, scene, {
   sky, field, ground, sunDir, elevation: shot.sun[0], haze: shot.haze, sunPath: await sunPathReady,
@@ -113,6 +119,7 @@ knowledge.rocks = rocks;
 
 // NASA model if public/models/Perseverance.glb exists, procedural stand-in otherwise.
 // ?roverRot=<radians> fixes the model's forward axis if it faces the wrong way.
+loading(0.75, 'Monto il rover');
 const rover = await loadRover({
   rotationY: Number(params.get('roverRot') ?? 0),
   headYaw: Number(params.get('headYaw') ?? 0),
@@ -121,6 +128,7 @@ console.info('rover', rover.userData.source);
 scene.add(rover);
 
 // Physics: the rover starts settled on the crest.
+loading(0.9, 'Collaudo le ruote');
 await initPhysics();
 const sim = new RoverSim(field, rocks, rover.userData.rig?.geometry);
 sim.place(crest.x, crest.z, 0.95 + yaw);
@@ -179,9 +187,15 @@ const cameras = createRoverCameras({
 });
 if (!fixedSize) {
   mission.cameras = cameras;
-  moveSun(15.5);
-  mission.lookAround();
-  cameras.tick(Infinity);
+  mission.onLanding = () => {
+    moveSun(15.5);
+    mission.lookAround();
+    cameras.tick(Infinity);
+  };
+  mission.onLanding();
+  // ?mission=first | crest | explore skips the menu.
+  if (MISSIONS[params.get('mission')]) mission.begin(params.get('mission'));
+  else if (!params.has('shot') && !params.has('cam')) explorer.set(session.opening());
 }
 function advance(dt) {
   session.update(dt);
@@ -275,5 +289,5 @@ renderer.setAnimationLoop((time) => {
 if (saveName) saveShot(saveName);
 
 document.getElementById('credit-terrain')?.toggleAttribute('hidden', field.source !== 'hirise');
-document.getElementById('label')?.remove();
+loaded();
 if (!fixedSize) mountInterface(mission, session);

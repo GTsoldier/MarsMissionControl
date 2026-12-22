@@ -149,6 +149,25 @@
 #ui .blocks .warn { background: var(--warn); } #ui .blocks .bad { background: var(--bad); }
 #ui .hours { position: relative; } #ui .hours span { position: absolute; top: 1px; transform: translateX(-50%); font: 400 11px var(--mono); color: var(--soft); }
 
+/* Opening, how to play, end of the mission */
+#ui .menu { position: absolute; left: clamp(24px, 6vw, 96px); top: 50%; transform: translateY(-50%); width: min(430px, calc(100vw - 48px)); display: grid; gap: 14px; text-shadow: 0 1px 10px #000a; }
+#ui .menu::before { content: ''; position: fixed; inset: -100vh -30vw -100vh -20vw; z-index: -1; background: linear-gradient(90deg, #0b0706d9, #0b070600 85%); pointer-events: none; }
+#ui .menu h1 { font-size: clamp(32px, 4vw, 48px); line-height: 1.05; }
+#ui .menu p { font-size: 15px; max-width: 36ch; }
+#ui .menu nav { display: grid; gap: 6px; margin-top: 8px; }
+#ui .menu nav button { display: grid; grid-template-columns: 22px 1fr auto; gap: 1px 10px; align-items: baseline; text-align: left; padding: 10px 14px; background: var(--panel); white-space: normal; text-shadow: none; }
+#ui .menu nav button:hover { border-color: var(--accent); background: #16212b; }
+#ui .menu nav b { font-family: var(--mono); color: var(--accent); }
+#ui .menu nav strong { font-size: 15px; }
+#ui .menu nav span:last-child { grid-column: 2 / -1; color: var(--soft); }
+#ui .menu .actions button { background: var(--panel); }
+#ui .stars { white-space: nowrap; letter-spacing: 2px; } #ui .stars i { font-style: normal; color: #ffffff38; } #ui .stars i.on { color: var(--warn); }
+#ui .goals { list-style: none; padding: 0; display: grid; gap: 4px; } #ui .goals li { display: flex; gap: 9px; } #ui .goals b { color: var(--warn); font-weight: 400; }
+#ui .ending .stars { font-size: 32px; line-height: 1; } #ui .ending .goals li:not(.on) { color: var(--soft); } #ui .ending .goals li:not(.on) b { color: var(--soft); }
+#ui .howto { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: #05080b99; pointer-events: auto; }
+#ui .howto > div { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto; padding: 22px 26px; display: grid; gap: 14px; background: #0e141bf2; }
+#ui .howto ol { padding-left: 20px; display: grid; gap: 8px; } #ui .howto ol ::marker { color: var(--accent); font-family: var(--mono); }
+
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #labels > div { position: absolute; left: 0; top: 0; padding: 1px 7px; background: var(--panel); border: 1px solid var(--accent); border-radius: 3px; font: 600 12px/1.5 var(--mono); color: var(--accent); }
 #labels > .goal { border-color: var(--warn); color: var(--warn); font-family: Inter, sans-serif; }

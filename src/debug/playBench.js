@@ -36,8 +36,53 @@ export async function run(mmc) {
   };
 }
 
-/** From the briefing to the plan of the second sol. */
+/** The suggested way, only as far as the ground has been photographed. */
+export function seen({ mission, knowledge, sim }) {
+  const out = [];
+  let a = { ...sim.state.position }, gone = 0;
+  for (const p of mission.suggestion?.points ?? [mission.goal]) {
+    const d = Math.hypot(p.x - a.x, p.z - a.z);
+    for (let i = 1; i <= d; i++) {
+      const x = a.x + ((p.x - a.x) * i) / d, z = a.z + ((p.z - a.z) * i) / d;
+      if (gone + i > 4 && !knowledge.known(x, z)) { if (i > 2) out.push({ x: x - ((p.x - a.x) * 2) / d, z: z - ((p.z - a.z) * 2) / d }); return out; }
+    }
+    out.push(p);
+    gone += d;
+    a = p;
+  }
+  return out;
+}
+
+/** Plays a whole mission. how: 'straight', a function of mmc that gives the points, or 'safe' along the suggested way, `reach` metres a sol (or a list, one per sol). Returns every report and the ending. */
+export async function play(mmc, id, { how = 'safe', reach = 80, photos = ['navcam'], relays = 2, sols = 5 } = {}) {
+  const { mission } = mmc, log = [];
+  mission.begin(id);
+  await mission.survey.shot.ready;
+  for (let i = 0; i < sols; i++) {
+    mission.openPlanning();
+    await until(mmc, 'plan');
+    mission.driveMode = 'visual';
+    let at = { ...mmc.sim.state.position }, left = [reach].flat()[i] ?? [reach].flat().at(-1);
+    const way = typeof how === 'function' ? how(mmc) : how === 'safe' && mission.suggestion ? mission.suggestion.points : [mission.goal];
+    if (mission.goalDistance > 6) for (const p of way) {
+      const d = Math.hypot(p.x - at.x, p.z - at.z), t = Math.min(1, left / d);
+      mission.add({ type: 'drive', mode: 'visual', x: at.x + (p.x - at.x) * t, z: at.z + (p.z - at.z) * t });
+      if ((left -= d) <= 0) break;
+      at = p;
+    }
+    for (const kind of photos) mission.add({ type: 'photo', kind });
+    for (let k = 0; k < relays; k++) mission.add({ type: 'relay' });
+    const f = mission.forecast, r = await run(mmc);
+    log.push({ expected: f.problem?.reason ?? null, ...r, left: +mission.goalDistance.toFixed(0), complete: mission.report.complete, loss: mission.report.loss });
+    if (mission.report.complete || mission.report.loss) { mission.finish(); break; }
+  }
+  return { log, outcome: mission.outcome };
+}
+
+/** From the start of the endless mission to the plan of the second sol. */
 export async function firstSol(mmc) {
+  mmc.mission.begin('explore');
+  await mmc.mission.survey.shot.ready;
   mmc.mission.openPlanning();
   const plan = choose(mmc, 'safe', ['panorama', 'navcam']), report = await run(mmc);
   mmc.mission.openPlanning();

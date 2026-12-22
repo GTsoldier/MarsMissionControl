@@ -1,6 +1,7 @@
-// One mission: the sol cycle (briefing/report -> night -> planning -> uplink -> execution -> downlink) and the plan being
-// edited.
+// The mission being played (missions.js): menu, briefing, the sol cycle (briefing/report -> night -> planning ->
+// uplink -> execution -> downlink), the ending; and the plan being edited.
 // No rendering and no DOM: the interface subscribes and calls the methods, the scene reads the state.
+import { MISSIONS, SOFT_SAND, lossOf, remember, starsOf } from './missions.js';
 import { Sequencer } from '../sim/commands.js';
 import { DAY_START, DAY_END } from '../sim/sol.js';
 import { SAFE_LEVEL, createSystems, level, newSol, sleepUntil } from '../sim/systems.js';
@@ -12,6 +13,7 @@ const EVENING_TIME = 6, NIGHT_TIME = 6; // real seconds from the last command to
 const GOAL_RADIUS = 6; // metres
 const FELT = 3; // metres around the rover known without a picture: its wheels have been there
 const DOUBT = 0.15; // part of the way never photographed above which a plan is not sound
+const DUSK = 17.1; // hour of the opening and of the ending: the sun a few degrees up
 const MAX_COMMANDS = 12;
 
 export class Mission {
@@ -24,18 +26,53 @@ export class Mission {
     Object.assign(this, { sim, rocks, knowledge, forecaster, findGoal, route, pilot, clock });
     this.cameras = null;
     this.survey = null; // picture taken after landing
+    this.surveys = {}; // one per mission, kept
+    this.onLanding = null; // (set later, needs the scene) takes the first look around, by calling lookAround()
     this.listeners = new Set();
     this.version = 0;
     const { position, heading } = sim.state;
-    this.landing = { x: position.x, z: position.z, heading };
+    this.site = { x: position.x, z: position.z, heading }; // landing site
+    this.landing = this.site;
+    this.id = 'first';
     this.nextId = 1;
     this.start();
+    this.phase = 'menu';
+  }
+
+  get def() { return MISSIONS[this.id]; }
+
+  /** From the menu, or again: the rover goes to the start of the mission. */
+  begin(id = this.id) {
+    this.id = id;
+    const spot = this.def.spot?.[this.sim.field.source];
+    this.landing = spot ? { ...spot.start, heading: Math.atan2(spot.goal.x - spot.start.x, spot.goal.z - spot.start.z) } : this.site;
+    this.sim.place(this.landing.x, this.landing.z, this.landing.heading);
+    this.survey = this.surveys[id] ?? null;
+    this.start();
+    if (!this.survey) this.onLanding?.();
+    this.emit();
+  }
+
+  openMenu() {
+    if (!['briefing', 'plan', 'report', 'end'].includes(this.phase)) return;
+    this.begin('first'); // the menu shows the rover at the landing site
+    this.phase = 'menu';
+    this.emit();
   }
 
   start() {
+    const spot = this.def.spot?.[this.sim.field.source];
     this.visited = [];
-    this.search = this.findGoal(this.landing, this.visited, 0);
-    this.seek(true);
+    this.search = null;
+    if (spot) this.goal = { ...spot.goal, distance: Math.hypot(spot.goal.x - spot.start.x, spot.goal.z - spot.start.z) };
+    else {
+      this.search = this.findGoal(this.landing, this.visited, this.def.sols ? 2 : 0);
+      this.seek(true);
+    }
+    this.arrive = null;
+    this.lapsing = null;
+    this.outcome = null;
+    this.tally = { sols: 0, wear: 0, charge: 0, blindSand: false, travelled: 0, photos: 0 };
     this.systems = createSystems(1);
     this.sol = 1;
     this.phase = 'briefing';
@@ -45,18 +82,22 @@ export class Mission {
     this.used = 0; // sols with an executed plan
     this.driveMode = 'visual';
     this.delay = 11 * 60 + 20;
-    for (const { shot } of this.album ?? []) if (shot?.url && shot !== this.survey?.shot) URL.revokeObjectURL(shot.url);
+    const kept = new Set(Object.values(this.surveys).map((s) => s.shot));
+    for (const { shot } of this.album ?? []) if (shot?.url && !kept.has(shot)) URL.revokeObjectURL(shot.url);
     this.album = []; // pictures on Earth, oldest first
     this.knowledge.clear();
     this.knowledge.reveal(this.landing.x, this.landing.z, FELT);
+    if (this.def.mapped) this.knowledge.reveal((this.landing.x + this.goal.x) / 2, (this.landing.z + this.goal.z) / 2, this.goalDistance / 2 + 15);
     if (this.survey) this.receive(this.survey);
     this.clearPlan();
   }
 
   /** The first look around, taken by the Navcam after the landing. Resolves once the picture is on the map. */
   async lookAround() {
-    this.survey = { kind: 'navcam', sol: 0, hour: 15.5, shot: this.cameras.shoot('navcam', { sol: 0, hour: 15.5 }) };
-    return this.survey.shot.ready.then(() => { this.receive(this.survey); this.emit(); });
+    const survey = this.surveys[this.id] = { kind: 'navcam', sol: 0, hour: 15.5, shot: this.cameras.shoot('navcam', { sol: 0, hour: 15.5 }) };
+    this.survey = survey;
+    this.receive(survey);
+    return survey.shot.ready.catch(() => { if (this.surveys[this.id] === survey) delete this.surveys[this.id]; });
   }
 
   /** A picture reaches Earth: into the album, and what it shows onto the map. */
@@ -68,12 +109,6 @@ export class Mission {
       if (this.phase === 'plan') this.replan(); // elsewhere the forecast is the one that was sent
       this.emit();
     }).catch(() => {});
-  }
-
-  restart() {
-    this.sim.place(this.landing.x, this.landing.z, this.landing.heading);
-    this.start();
-    this.emit();
   }
 
   subscribe = (fn) => { this.listeners.add(fn); return () => this.listeners.delete(fn); };
@@ -193,9 +228,10 @@ export class Mission {
   /** From the briefing straight to the plan; from a report, through the night. */
   openPlanning() {
     if (this.phase === 'briefing') { this.plan(); return; }
-    if (this.phase !== 'report' || this.report.lost) return;
+    if (this.phase !== 'report' || this.report.loss || this.report.complete) return;
+    if (this.report.lost) { const { x, z, heading } = this.before; this.sim.place(x, z, heading); } // the tutorial forgives: back to the morning
     const sols = this.report.safe ? 2 : 1; // in safe mode the rover only charges for a whole sol
-    if (this.report.reached) this.nextGoal();
+    if (this.report.reached && this.def.endless) this.nextGoal();
     this.night = { from: level(this.systems), sols, sol: this.sol + sols };
     this.lapse('night', DAY_START + 24 * sols, NIGHT_TIME + 2 * (sols - 1), () => {
       this.sol += sols;
@@ -255,7 +291,7 @@ export class Mission {
 
   execute() {
     this.phase = 'run';
-    this.before = { ...this.sim.state.position, level: level(this.systems), wear: this.systems.wear };
+    this.before = { ...this.sim.state.position, heading: this.sim.state.heading, level: level(this.systems), wear: this.systems.wear };
     this.sequencer = new Sequencer(this.sim, this.rocks, this.commands, this.systems, {
       route: this.pilot(), shoot: (kind) => this.cameras?.shoot(kind, { sol: this.sol, hour: this.systems.hour }),
     });
@@ -298,6 +334,8 @@ export class Mission {
     this.commands = [];
     this.lapse('idle', DAY_END, EVENING_TIME, () => {
       this.report = { missed: true, sol: this.sol, planned, safe: false };
+      Object.assign(this.tally, { sols: this.sol, charge: level(this.systems) });
+      this.report.loss = lossOf(this.def, this.report, this.sol);
       this.phase = 'report';
       this.replan();
       this.emit();
@@ -307,6 +345,8 @@ export class Mission {
   /** Downlink complete: what happened, against what was expected. */
   debrief() {
     const { sequencer: q, sim, forecast, goal, before } = this, s = sim.state, p = s.position;
+    const { tally } = this, { sand } = sim.field.surface;
+    if (q.path.some((k) => !this.knowledge.known(k.x, k.z) && sand.bilinear(k.x, k.z) > SOFT_SAND)) tally.blindSand = true;
     q.path.forEach((k) => this.knowledge.reveal(k.x, k.z, FELT));
     this.knowledge.reveal(p.x, p.z, FELT);
     // Pictures count once they are on Earth. The small ones of the hazard cameras come with the telemetry.
@@ -328,8 +368,24 @@ export class Mission {
       received, aboard: systems.memory.length, before: before.level, evening: this.evening, dusk, plannedDusk: forecast.dusk,
       safe: dusk < SAFE_LEVEL && !sim.rolled,
     };
+    const { photo } = this.def, wanted = (k) => k.kind === photo && Math.hypot(goal.x - k.x, goal.z - k.z) < GOAL_RADIUS;
+    const complete = !this.def.endless && !sim.rolled && (photo ? received.some(wanted) : this.reached);
+    Object.assign(this.report, { complete, waiting: !!photo && systems.memory.some(wanted) });
+    this.report.loss = lossOf(this.def, this.report, this.sol);
+    Object.assign(tally, { sols: this.sol, wear: systems.wear, charge: dusk, travelled: tally.travelled + q.travelled, photos: tally.photos + received.length });
     this.phase = 'report';
     received.forEach((k) => this.receive(k));
+    this.emit();
+  }
+
+  /** The last page: how it went, after the report that decided it. */
+  finish() {
+    const r = this.report;
+    if (this.phase !== 'report' || !(r.complete || r.loss)) return;
+    const stars = r.complete ? starsOf(this.def, this.tally) : [];
+    this.outcome = { ...this.tally, loss: r.complete ? null : r.loss, stars, count: stars.filter(Boolean).length };
+    if (r.complete) remember(this.id, this.outcome.count);
+    this.phase = 'end';
     this.emit();
   }
 
@@ -338,10 +394,8 @@ export class Mission {
     return Math.hypot(this.goal.x - p.x, this.goal.z - p.z);
   }
 
-  get over() { return this.phase === 'report' && !!this.report.lost; }
-
   /** Local time that lights the scene. The briefing has the light of the evening before. */
-  get hour() { return this.phase === 'briefing' ? DAY_END : this.systems.hour; }
+  get hour() { return this.phase === 'menu' || this.phase === 'end' ? DUSK : this.phase === 'briefing' ? DAY_END : this.systems.hour; }
 }
 
 const STAGES = [[50, 78], [75, 130], [110, 175]]; // metres to the first destination, the second, the others

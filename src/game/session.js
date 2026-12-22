@@ -97,22 +97,37 @@ export class Session {
     if (phase === 'run') { this.clock.scale = RUN_SCALE; explorer.follow(null); director.start(); return; }
     director.stop();
     explorer.follow(null);
-    if (phase === 'briefing') { this.tracks?.clear(); explorer.flyTo(explorer.home); }
+    if (phase === 'menu') { this.tracks?.clear(); explorer.flyTo(this.opening()); }
+    else if (phase === 'end') explorer.flyTo(this.opening(), 1.8);
+    else if (phase === 'briefing') { this.tracks?.clear(); explorer.flyTo(this.mission.def.spot ? this.departure() : explorer.home); }
     else if (phase === 'plan' || phase === 'report') this.overview();
     else if (phase === 'downlink' || phase === 'idle' || phase === 'night') this.sunset();
   }
 
   /** Planning: rover and destination in one view, from behind the rover. Report: the drive just done, beside the card. */
   overview() {
-    if (this.director.on || this.free.active) return;
+    if (this.director.on || this.free.active || ['menu', 'end'].includes(this.mission.phase)) return;
     const { goal, phase, report, before } = this.mission, r = this.rover(), done = phase === 'report' && !report.missed;
     const from = done ? before : r, to = done ? r : goal;
     const dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz) + 0.4;
-    const along = done ? 0.55 : 0.24, dist = done ? Math.max(24, 16 + d * 1.5) : Math.max(34, 22 + d * 1.35);
+    const far = Math.min(1, Math.max(0, d - 130) / 70); // a long way needs a higher view, or the rover ends up under the plan
+    const along = done ? 0.55 : 0.24 - 0.09 * far, dist = done ? Math.max(24, 16 + d * 1.5) : Math.max(34, 22 + d * (1.35 + 0.3 * far));
     const aside = done ? -0.17 * dist : 0; // the card covers the left
     this.explorer.flyTo({
       x: from.x + dx * along + Math.cos(yaw) * aside, z: from.z + dz * along - Math.sin(yaw) * aside, lift: 0, yaw, pitch: 0.6, dist,
     }, 2);
+  }
+
+  /** The rover against the last light, on the right; the page is on the left and the sun in between. */
+  opening() {
+    const r = this.rover(), sun = sunAt(DAY_END), yaw = Math.atan2(-sun.x, -sun.z) - 0.05, dist = 11, aside = -0.2 * dist * Math.min(1.6, window.innerWidth / window.innerHeight) * 0.7;
+    return { x: r.x + Math.cos(yaw) * aside, z: r.z - Math.sin(yaw) * aside, lift: 1.9, yaw, pitch: -0.05, dist };
+  }
+
+  /** Behind the rover at the start of a mission, looking at where it has to go. */
+  departure() {
+    const r = this.rover(), yaw = r.heading + Math.PI + 0.25, dist = 13, aside = -0.2 * dist;
+    return { x: r.x + Math.cos(yaw) * aside, z: r.z - Math.sin(yaw) * aside, lift: 1.6, yaw, pitch: 0.12, dist };
   }
 
   /** Low shot of the rover against the setting sun, while the hours run. */
@@ -130,7 +145,7 @@ export class Session {
   }
 
   /** The plan is drawn on the ground, except over the film shots. */
-  get overlay() { return !this.free.active && !this.director.on && !['briefing', 'downlink', 'idle', 'night'].includes(this.mission.phase); }
+  get overlay() { return !this.free.active && !this.director.on && !['menu', 'end', 'briefing', 'downlink', 'idle', 'night'].includes(this.mission.phase); }
 
   update(dt) {
     const { free, mission, clock, sim } = this;

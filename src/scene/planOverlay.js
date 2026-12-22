@@ -57,6 +57,8 @@ function alongGround(corners) {
   return out;
 }
 
+const TOP = 88; // pixels: labels stay below the bar at the top of the page
+
 export function createPlanOverlay({ field, rover, mission, camera, dom }) {
   const group = new THREE.Group();
   group.name = 'plan-overlay';
@@ -177,7 +179,7 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
       point.project(camera);
       const visible = point.z < 1 && Math.abs(point.x) < 1.05 && Math.abs(point.y) < 1.05;
       m.label.style.display = visible ? '' : 'none';
-      if (visible) m.label.style.transform = `translate(${((point.x + 1) / 2) * w}px, ${((1 - point.y) / 2) * h}px) translate(-50%, -100%)`;
+      if (visible) m.label.style.transform = `translate(${((point.x + 1) / 2) * w}px, ${Math.max(TOP, ((1 - point.y) / 2) * h)}px) translate(-50%, -100%)`;
     }
   }
   return { group, update };

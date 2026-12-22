@@ -6,6 +6,7 @@ import { clockText } from '../sim/sol.js';
 import { level } from '../sim/systems.js';
 import { Battery } from './DayChart.jsx';
 import { Briefing, Execution, FreeDriving, Report, Resting, Signal } from './Cards.jsx';
+import { Ending, Menu } from './Menu.jsx';
 import { Viewer } from './Photos.jsx';
 import { countdown, meters } from './format.js';
 import './ui.css';
@@ -17,15 +18,22 @@ function TopBar({ mission, session }) {
   const urgent = mission.left < 30 ? 'bad' : mission.left < 60 ? 'warn' : '';
   return (
     <header className="top panel">
-      <strong>Sol {mission.sol} <span className="clock">{clockText(mission.systems.hour)}</span></strong>
+      <strong>Sol {mission.sol}{mission.def.sols ? ` di ${mission.def.sols}` : ''} <span className="clock">{clockText(mission.systems.hour)}</span></strong>
       <Battery level={level(mission.systems)} />
       <nav>{PHASES.map(([k, name], i) => <span key={k} className={i === at ? 'on' : i < at ? 'past' : ''}>{name}</span>)}</nav>
       {mission.phase === 'plan' && <span className="stat">Finestra radio <b className={urgent}>{countdown(mission.left)}</b></span>}
       {(mission.phase === 'plan' || mission.phase === 'report') && <span className="stat">Obiettivo a <b>{meters(mission.goalDistance)}</b></span>}
       {['plan', 'report'].includes(mission.phase) && mission.album.some((p) => p.shot?.url) && <button onClick={() => session.view(mission.album.length - 1)}>Foto</button>}
       {mission.phase === 'plan' && <button onClick={() => session.startFree()}>Guida libera <kbd>G</kbd></button>}
+      {['plan', 'report'].includes(mission.phase) && <Leave mission={mission} />}
     </header>
   );
+}
+
+/** Back to the menu: asks once, the mission is lost. */
+function Leave({ mission }) {
+  const [sure, setSure] = useState(false);
+  return <button className={sure ? 'on' : ''} onBlur={() => setSure(false)} onClick={() => (sure ? mission.openMenu() : setSure(true))}>{sure ? 'Abbandoni la missione?' : 'Menu'}</button>;
 }
 
 const HELP = {
@@ -53,8 +61,10 @@ function App({ mission, session }) {
   if (session.free.active) return <><FreeDriving session={session} /><div className="foot"><Help {...props} /></div></>;
   return (
     <>
-      {!['briefing', 'night', 'idle'].includes(phase) && <TopBar {...props} />}
-      {phase === 'briefing' && <Briefing {...props} />}
+      {!['menu', 'briefing', 'night', 'idle', 'end'].includes(phase) && <TopBar {...props} />}
+      {phase === 'menu' && <Menu mission={mission} />}
+      {phase === 'end' && <Ending {...props} />}
+      {phase === 'briefing' && <Briefing key={mission.id} {...props} />}
       {phase === 'plan' && <Forecast mission={mission} />}
       {(phase === 'uplink' || phase === 'downlink') && <Signal mission={mission} />}
       {(phase === 'night' || phase === 'idle') && <Resting mission={mission} />}

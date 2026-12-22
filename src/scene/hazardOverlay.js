@@ -20,7 +20,7 @@ export function createHazardOverlay(knowledge) {
     If(amount.greaterThan(0), () => {
       const p = positionWorld.xz, at = texture(map, p.add(half).div(n)).level(0).rg.toVar();
       const risk = smoothstep(0.22, 0.75, at.r).toVar(), known = at.g;
-      const near = smoothstep(260, 90, positionView.length()).toVar();
+      const near = smoothstep(620, 260, positionView.length()).toVar();
       // Hatching across the slope of the screen: one stripe every 0.8 m, melting into an even tint far away.
       const wave = abs(fract(p.x.add(p.y).div(0.8)).sub(0.5)).mul(2).toVar(), soft = fwidth(p.x.add(p.y)).div(0.4).clamp(0.02, 1).toVar();
       const width = mix(0.3, 0.72, risk);
