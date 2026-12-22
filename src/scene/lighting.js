@@ -4,6 +4,7 @@ import { uniform, positionWorld, cameraPosition, normalize, exp, fog, float } fr
 import { SKY_AXIS, skyTurn } from '../sim/sol.js';
 import { computeSunShadows } from './sunShadow.js';
 import { shadowTexture, sunPathTexture } from './groundTextures.js';
+import { softShadow } from './softShadow.js';
 
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
 const HIGH_SUN = new THREE.Color(0xffe4c8), LOW_SUN = new THREE.Color(0xf4f1ff), Y = new THREE.Vector3(0, 1, 0);
@@ -46,7 +47,7 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
   sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.02;
-  sun.shadow.radius = 3;
+  sun.shadow.filterNode = softShadow;
   sun.shadow.autoUpdate = false; // redrawn by followShadows, only when something has changed
   scene.add(sun, sun.target);
 

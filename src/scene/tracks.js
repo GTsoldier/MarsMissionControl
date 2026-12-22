@@ -2,7 +2,7 @@
 // the rut. Tread marks follow the wheel's rotation, not the distance covered: where a wheel slips they bunch up.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, cameraPosition, positionLocal, varying, vec2, float, abs, sin, cos, exp, clamp, smoothstep, fwidth, max, mix, uniform,
+  Fn, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, varying, vec2, vec4, float, abs, sin, cos, exp, clamp, smoothstep, fwidth, max, mix, uniform, texture, positionWorld,
 } from 'three/tsl';
 import { createTerrainMaterial } from './terrainMaterial.js';
 
@@ -18,13 +18,24 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
   // across: metres from the centre line; phase: tread angle; depth of the rut in metres; print: 0 = no mark.
   const mark = varying(attribute('mark', 'vec4'));
   const dir = varying(attribute('along', 'vec2'));
-  const across = mark.x, phase = mark.y, depth = mark.z, print = mark.w;
+  const across = mark.x, phase = mark.y, print = mark.w;
   const sun = uniform(new THREE.Vector2(sunDir.x, sunDir.z).divideScalar(Math.max(sunDir.y, 0.05)));
 
   const side = vec2(dir.y, dir.x.negate()); // left of the direction of travel
-  const u = abs(across);
-  const wall = float(0.022);
-  const inside = smoothstep(float(half).add(wall), float(half).sub(wall), u);
+  // Loose soil crumbles: the edge wanders by a couple of centimetres and the rut is not equally deep all along.
+  const p = positionWorld.xz;
+  const rough = texture(textures.noise, p.div(2.3)).r.toVar(), crumbs = texture(textures.noise, p.div(0.7).add(0.4)).r.toVar();
+  const depth = mark.z.mul(clamp(rough.mul(0.9).add(1), 0.45, 1.5)).toVar();
+  const u = abs(across).add(rough.mul(0.02)).add(crumbs.mul(0.022)).toVar();
+  const wall = depth.mul(0.55).add(0.014).toVar(); // no steeper than sand can stand, about 32 degrees
+  // From above the walls and ridges, a few centimetres wide, are thinner than a pixel: lit one by one they turn into
+  // hard outlines, like the banks of a river. As the pixels grow the relief gives way to its average, a soft, slightly
+  // darker stripe, which then fades too.
+  const pixel = fwidth(across); // metres of ground in a pixel
+  const fine = smoothstep(0.026, 0.005, pixel);
+  const visible = smoothstep(0.26, 0.05, pixel);
+  const edge = max(wall, pixel.mul(0.8));
+  const inside = smoothstep(float(half).add(edge), float(half).sub(edge), u);
   const offRidge = u.sub(half + 0.035).div(0.028);
   const ridge = exp(offRidge.mul(offRidge).negate());
   const fade = smoothstep(HALF, HALF - 0.06, u).mul(print);
@@ -34,12 +45,12 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
     const t = clamp(float(half).add(wall).sub(u).div(wall.mul(2)), 0, 1);
     const wallSlope = t.mul(t.oneMinus()).mul(6).div(wall.mul(2)).mul(depth);
     const ridgeSlope = ridge.mul(u.sub(half + 0.035)).mul(-2 / 0.028 ** 2).mul(depth.mul(0.4));
-    const profile = clamp(wallSlope.add(ridgeSlope), -0.9, 0.9).mul(across.sign());
+    const profile = clamp(wallSlope.add(ridgeSlope), -0.62, 0.62).mul(across.sign());
     // Slightly curved grousers, as on Perseverance. They fade out before they would shimmer.
     const angle = phase.add(cos(across.mul(9)).mul(1.6));
     const seen = smoothstep(1.6, 0.5, fwidth(angle));
     const tread = sin(angle).mul(0.42).mul(inside).mul(seen);
-    return side.mul(profile).add(dir.mul(tread)).mul(fade);
+    return side.mul(profile).add(dir.mul(tread)).mul(fade).mul(fine);
   })();
   const shade = Fn(() => {
     // Turned-over soil is a little darker; the wall toward the sun shades the floor when the sun is low.
@@ -47,19 +58,22 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
     const fromWall = mix(float(half).add(across), float(half).sub(across), smoothstep(-0.001, 0.001, reach));
     const shadow = smoothstep(0.02, -0.02, fromWall.sub(abs(reach))).mul(inside).mul(smoothstep(0.008, 0.03, depth));
     const grooves = sin(phase.add(cos(across.mul(9)).mul(1.6))).mul(0.05).mul(smoothstep(1.6, 0.5, fwidth(phase)));
-    const tone = float(1).sub(inside.mul(0.17)).add(ridge.mul(0.05)).add(grooves.mul(inside)).sub(shadow.mul(0.42));
-    return mix(float(1), max(tone, 0.3), fade);
+    const near = float(1).sub(inside.mul(0.17)).add(ridge.mul(0.05)).add(grooves.mul(inside)).sub(shadow.mul(0.34));
+    const far = float(1).sub(inside.mul(visible).mul(0.19));
+    return mix(float(1), max(mix(far, near, fine), 0.3), fade);
   })();
 
   const material = createTerrainMaterial(field, ground, textures, { extraSlope, shade });
   // Pull the ribbon toward the eye along the line of sight: it stays put on screen but wins over the terrain, whose
-  // triangles get coarser with distance.
-  const layer = uniform(0).onObjectUpdate(({ object }) => object.userData.layer);
-  material.positionNode = Fn(() => {
-    const ray = cameraPosition.sub(positionLocal);
+  // triangles get coarser with distance. Ribbons do not hide each other: the last one drawn covers the others, or three
+  // wheels in the same rut would cut through one another.
+  material.depthWrite = false;
+  // Only the projected point moves (metres, from high up): the ground's colour is still read where the rut is.
+  material.vertexNode = Fn(() => {
+    const ray = cameraPosition.sub(positionWorld);
     const d = ray.length();
-    const pull = d.mul(0.0025).add(d.mul(d).mul(0.00006)).mul(layer.mul(0.25).add(1));
-    return positionLocal.add(ray.div(d).mul(pull));
+    const pull = d.mul(0.0025).add(d.mul(d).mul(0.00006));
+    return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(positionWorld.add(ray.div(d).mul(pull)), 1));
   })();
 
   const index = new Uint32Array(GROUP_ROWS);
@@ -88,8 +102,8 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     mesh.visible = false;
-    // The wheel that passes last lies on top: front, then middle, then rear.
-    mesh.userData.layer = i % 3;
+    // After the ground; the wheel that passes last lies on top: front, then middle, then rear.
+    mesh.renderOrder = 1 + (i % 3);
     group.add(mesh);
     const ribbon = { mesh, geo, attrs, rows: 0, last: null, dirty: [Infinity, 0], pending: [Infinity, 0], drawn: false };
     mesh.onAfterRender = () => { ribbon.drawn = true; };

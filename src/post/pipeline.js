@@ -7,6 +7,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { film } from 'three/addons/tsl/display/FilmNode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
+import { smoothAO } from './smoothAO.js';
 
 /**
  * Cinematic post chain, all in TSL on the WebGPU renderer:
@@ -41,7 +42,7 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   const aoPass = ao(sceneDepth, sceneNormal, camera);
   aoPass.radius.value = opts.aoRadius ?? 0.6;
   aoPass.resolutionScale = 0.5;
-  const aoValue = aoPass.getTextureNode().r;
+  const aoValue = smoothAO(aoPass.getTextureNode(), sceneDepth, sceneNormal, camera, aoPass.resolutionScale).r;
   // Fade AO out with distance: it is a contact effect, and on far terrain (km away) depth precision
   // turns it into a dotted grid pattern.
   // getViewZNode uses the scene camera's near/far (cameraNear/cameraFar here would be the post quad's).

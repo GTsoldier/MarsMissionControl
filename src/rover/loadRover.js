@@ -20,10 +20,12 @@ const toRover = uniform(new THREE.Matrix4());
  * so the clean NASA model sits in the scene instead of floating on it.
  * Dust is matte: where it lies, metalness drops and roughness rises. Bare metal is also roughened,
  * since the rover's aluminium is bead-blasted and sand-scoured (mirror-like metal reads as black in a dim sky).
- * baseDust: dust everywhere (wheels get much more, from driving). moving: skinned parts, whose dust turns with them.
+ * Dust settles in uneven patches on what faces up, is thrown up from below by the wheels, and leaves only a thin veil on
+ * the sides: an even coat would look like brown plastic.
+ * baseDust: the veil (wheels get more, from driving). moving: skinned parts, whose dust turns with them.
  * baked: colour, roughness and metalness come from the vertices (mergeParts.js).
  */
-function dustify(src, { baseDust = 0.1, tint = null, moving = false, baked = false } = {}) {
+function dustify(src, { baseDust = 0.07, tint = null, moving = false, baked = false } = {}) {
   const mat = new THREE.MeshStandardNodeMaterial({
     roughness: src.roughness ?? 0.6,
     metalness: src.metalness ?? 0,
@@ -42,12 +44,16 @@ function dustify(src, { baseDust = 0.1, tint = null, moving = false, baked = fal
   if (tint) mat.color.set(tint);
   if (src.emissive) mat.emissive.copy(src.emissive);
   const base = baked ? attribute('tint', 'vec3') : src.map ? texture(src.map, uv()).rgb.mul(mat.color) : color(mat.color);
-  const top = smoothstep(0.3, 0.95, normalWorld.y);
-  const speckle = mx_noise_float((moving ? positionGeometry : toRover.mul(vec4(positionWorld, 1)).xyz).mul(20.0)).mul(0.5).add(0.5);
-  const dust = clamp(top.mul(0.35).add(speckle.mul(0.08)).add(baseDust), 0, 0.85);
+  const p = moving ? positionGeometry : toRover.mul(vec4(positionWorld, 1)).xyz;
+  const patches = mx_noise_float(p.mul(3.5)).mul(0.6).add(mx_noise_float(p.mul(15)).mul(0.5)).toVar(); // about -0.7..0.7
+  const veil = patches.mul(1.3).add(1).mul(baseDust);
+  const settled = smoothstep(0.35, 1.0, normalWorld.y.add(patches.mul(0.5))).mul(0.42);
+  const thrown = smoothstep(0.95, 0.35, p.y).mul(patches.mul(0.8).add(0.5)).mul(0.22);
+  // On a turning wheel nothing settles: what is there is pressed into the tread.
+  const dust = clamp(moving ? veil : veil.add(settled).add(thrown), 0, 0.8).toVar();
   mat.colorNode = mix(base, color(0xb27350), dust);
   if (!src.transparent) {
-    const metal = baked ? attribute('finish', 'vec2').y : materialMetalness, rough = baked ? attribute('finish', 'vec2').x : materialRoughness;
+    const metal = baked ? attribute('finish', 'vec2').y : materialMetalness, rough = (baked ? attribute('finish', 'vec2').x : materialRoughness).mul(patches.mul(0.25).add(1));
     mat.metalnessNode = metal.mul(float(1).sub(dust.mul(1.1))).clamp(0, 1);
     mat.roughnessNode = mix(rough.max(metal.mul(0.5)), float(0.95), dust);
   }
@@ -143,7 +149,7 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
         const key = wheel ? `wheel:${m.uuid}` : m.uuid;
         if (!cache.has(key)) {
           cache.set(key, wheel
-            ? dustify(m, { baseDust: 0.32, tint: m.name.startsWith('aluminum_black') ? 0x8f8a84 : null, moving: !!rig })
+            ? dustify(m, { baseDust: 0.24, tint: m.name.startsWith('aluminum_black') ? 0x8f8a84 : null, moving: !!rig })
             : dustify(m, { baked: m.name === 'plain' }));
         }
         return cache.get(key);
