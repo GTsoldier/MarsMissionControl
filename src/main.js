@@ -9,11 +9,13 @@ import { createGroundNodes } from './scene/groundNodes.js';
 import { createTerrain } from './scene/terrain.js';
 import { createMarsSky, sunVector } from './scene/sky.js';
 import { createLighting } from './scene/lighting.js';
+import { computeSunPath } from './scene/sunPath.js';
 import { createRocks } from './scene/rocks.js';
 import { createTracks } from './scene/tracks.js';
 import { createWheelDust } from './scene/wheelDust.js';
 import { loadRover, updateRover } from './rover/loadRover.js';
 import { RoverSim, initPhysics } from './sim/roverSim.js';
+import { sunAt } from './sim/sol.js';
 import { SimClock } from './sim/clock.js';
 import { Knowledge } from './sim/knowledge.js';
 import { createForecaster } from './sim/forecast.js';
@@ -73,6 +75,9 @@ if (params.get('dtm') !== '0') {
   }
 }
 field ??= createProceduralField();
+// In the game the sun moves; ?shot= (and ?save=) keep the light of that shot.
+const fixedSun = params.has('shot') || !!saveName;
+const sunPathReady = fixedSun ? null : computeSunPath([field.layers.region, field.layers.base]);
 const textures = { ...createGroundTextures(field), ortho, regionOrtho };
 const ground = createGroundNodes(field, textures);
 
@@ -85,7 +90,7 @@ const crest = findCrest(field, spot);
 
 const sky = createMarsSky();
 const lighting = createLighting(renderer, scene, {
-  sky, field, ground, sunDir, elevation: shot.sun[0], haze: shot.haze,
+  sky, field, ground, sunDir, elevation: shot.sun[0], haze: shot.haze, sunPath: await sunPathReady,
 });
 
 const terrain = createTerrain(field, ground, textures, { quality: Number(params.get('quality') ?? 170) });
@@ -131,7 +136,7 @@ if (!fixedSize) { // the briefing covers the left of the screen: frame the rover
 // The game: what is known of the ground, the forecast, the mission and the sol cycle.
 const knowledge = new Knowledge(field.size), clock = new SimClock();
 const forecaster = createForecaster({ field, rocks, knowledge, geometry: sim.geo });
-const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, goal: pickGoal(field, rocks, crest) });
+const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, findGoal: (from, visited, stage) => pickGoal(field, rocks, from, visited, stage) });
 const session = new Session({ mission, sim, clock, explorer, field });
 const overlay = createPlanOverlay({ field, rover, mission, camera, dom: renderer.domElement });
 scene.add(overlay.group);
@@ -145,6 +150,17 @@ const dust = createWheelDust(field);
 scene.add(tracks, dust);
 session.onStep = tracks.userData.lay;
 session.tracks = tracks.userData;
+let sunHour = null, elevation = shot.sun[0], exposure = shot.exposure;
+function moveSun(hour) {
+  if (fixedSun || hour === sunHour) return;
+  sunHour = hour;
+  const sun = sunAt(hour);
+  elevation = sun.elevation;
+  exposure = THREE.MathUtils.mapLinear(THREE.MathUtils.clamp(elevation, 6, 38), 6, 38, SHOTS.hero.exposure, SHOTS.day.exposure)
+    * (1 + 1.2 * (1 - THREE.MathUtils.smoothstep(elevation, -14, 2))); // eyes adapt to the night
+  lighting.setSun(sunDir.copy(sun), elevation, hour % 24);
+  tracks.userData.setSun(sunDir);
+}
 function advance(dt) {
   session.update(dt);
   tracks.userData.update();
@@ -152,6 +168,7 @@ function advance(dt) {
   updateRover(rover, sim);
   explorer.update(dt);
   overlay.update(dt, session.overlay);
+  moveSun(mission.hour);
 }
 
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
@@ -177,8 +194,8 @@ function renderFrame() {
   terrain.userData.update(camera);
   rocks.userData.update(camera, renderer.domElement.height);
   // Looking down from altitude there is no bright sky in frame: open up a little when the sun is low.
-  const high = THREE.MathUtils.smoothstep(explorer.altitude, 15, 160) * THREE.MathUtils.smoothstep(25 - shot.sun[0], 0, 15);
-  renderer.toneMappingExposure = shot.exposure * (1 + 0.55 * high);
+  const high = THREE.MathUtils.smoothstep(explorer.altitude, 15, 160) * THREE.MathUtils.smoothstep(25 - elevation, 0, 15);
+  renderer.toneMappingExposure = exposure * (1 + 0.55 * high);
   if (usePost) pipeline.render(); else renderer.render(scene, camera);
 }
 

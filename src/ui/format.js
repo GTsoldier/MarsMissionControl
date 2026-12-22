@@ -21,6 +21,10 @@ export const MODES = {
   auto: { name: 'Autonoma', hint: 'La più lenta. Aggira da sola rocce e pendii, ma può deviare dal piano o fermarsi.' },
 };
 
+export const PHOTO_NAMES = { navcam: 'Foto Navcam', panorama: 'Panorama' };
+/** Why a command did nothing. */
+export const NOTES = { memory: 'memoria piena, foto persa', nopass: 'nessun passaggio rimasto', partial: 'invio parziale' };
+
 /** What stopped the rover, and what to do about it. */
 export const FAILURES = {
   tilt: { title: 'Fermo per sicurezza: pendio troppo ripido', advice: 'Il rover sta bene. Aggira il pendio con un waypoint a lato.' },
@@ -28,15 +32,18 @@ export const FAILURES = {
   stuck: { title: 'Insabbiato', advice: 'Le ruote girano a vuoto. Metti un waypoint pochi metri dietro il rover: di solito esce in retromarcia.' },
   blocked: { title: 'Bloccato da un ostacolo', advice: 'Arretra di qualche metro e scegli un’altra strada, o usa la guida autonoma.' },
   astray: { title: 'Arrivato nel posto sbagliato', advice: 'La guida cieca conta i giri delle ruote: dove slittano, il rover crede di essere più avanti di quanto è. Sulla sabbia usa la guida visiva.' },
-  time: { title: 'Sol finito prima dei comandi', advice: 'Il rover lavora 4 ore per sol: riprendi da dove si è fermato.' },
+  time: { title: 'Sol finito prima dei comandi', advice: 'Alle 17 il rover si spegne per la notte: riprendi da dove si è fermato.' },
+  power: { title: 'Batteria scarica: comandi interrotti', advice: 'Guida e foto consumano più di quanto entra. Accorcia il piano o aggiungi un’attesa per ricaricare.' },
   rolled: { title: 'Rover ribaltato', advice: 'Da Terra non si può raddrizzare. Oltre 30° di pendenza laterale si rovescia.' },
 };
 export const FORECAST_PROBLEMS = {
   tilt: 'Pendio troppo ripido: si fermerà per sicurezza', slip: 'Sabbia soffice: si fermerà per sicurezza', stuck: 'Rischia di insabbiarsi',
-  blocked: 'Nessun passaggio trovato', rolled: 'Rischia di ribaltarsi',
+  time: 'Non finisce prima delle 17', power: 'Batteria scarica prima della fine', blocked: 'Nessun passaggio trovato', rolled: 'Rischia di ribaltarsi',
 };
 export const commandName = (c) => {
   if (c.type === 'drive') return `Guida ${MODES[c.mode].name.toLowerCase()}`;
   if (c.type === 'turn') return `Ruota ${degrees(c.angle)} ${c.angle > 0 ? 'a sinistra' : 'a destra'}`;
-  return `Attendi ${c.minutes} min`;
+  if (c.type === 'photo') return PHOTO_NAMES[c.kind];
+  if (c.type === 'relay') return 'Trasmetti le foto';
+  return `Attendi ${hours(c.minutes * 60)}`;
 };

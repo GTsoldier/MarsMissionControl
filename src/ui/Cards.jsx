@@ -1,7 +1,8 @@
 // Panels of the other phases: briefing, signal travelling, execution, report, free driving.
 import { TIME_SCALES } from '../sim/clock.js';
-import { WINDOW } from '../sim/commands.js';
-import { FAILURES, commandName, hours, meters, num } from './format.js';
+import { airTemperature, clockText } from '../sim/sol.js';
+import { SAFE_LEVEL, level } from '../sim/systems.js';
+import { FAILURES, NOTES, PHOTO_NAMES, commandName, hours, meters, num } from './format.js';
 import { Rows } from './Planner.jsx';
 
 export function Briefing({ mission, session }) {
@@ -13,6 +14,7 @@ export function Briefing({ mission, session }) {
       <ol>
         <li><b>Pianifica.</b> Clicca sul terreno per segnare i punti da raggiungere. Un rover trasparente mostra cosa dovrebbe succedere.</li>
         <li><b>Invia</b> prima che la finestra radio si chiuda, o il rover resta fermo un sol, cioè un giorno marziano.</li>
+        <li><b>Risparmia energia.</b> Il generatore nucleare ricarica piano: se alle 17 la batteria è sotto il {num(SAFE_LEVEL * 100)} %, perdi un sol.</li>
         <li><b>Leggi il rapporto</b> e correggi il piano nel sol successivo.</li>
       </ol>
       <div className="actions">
@@ -36,6 +38,22 @@ export function Signal({ mission }) {
   );
 }
 
+/** The hours nobody works: the evening after a missed window, and the night. */
+export function Resting({ mission }) {
+  const { phase, systems, night } = mission, now = level(systems);
+  const lost = phase === 'night' && night.sols > 1;
+  return (
+    <section className="signal panel">
+      <span className="caption">{clockText(systems.hour)} · {num(airTemperature(systems.hour))} °C</span>
+      <h2>{phase === 'idle' ? 'Nessun comando ricevuto: il rover resta fermo' : lost ? 'Safe mode: un sol intero a ricaricare' : 'Notte: il rover dorme e ricarica'}</h2>
+      <div className="charge"><i style={{ width: `${now * 100}%` }} /></div>
+      <p>Batteria {num(now * 100)} %{phase === 'night' && <> · al tramonto era {num(night.from * 100)} %</>}</p>
+    </section>
+  );
+}
+
+const ACTIVITIES = { heat: 'Scalda i motori', wait: 'Dorme e ricarica', photo: 'Scatta', relay: 'Trasmette all’orbiter' };
+
 const TimeScale = ({ session }) => (
   <div className="segments">
     {TIME_SCALES.map((s) => <button key={s} className={s === session.clock.scale ? 'on' : ''} onClick={() => { session.clock.scale = s; session.mission.emit(); }}>×{s}</button>)}
@@ -43,12 +61,14 @@ const TimeScale = ({ session }) => (
 );
 
 export function Execution({ mission, session }) {
-  const q = mission.sequencer, s = mission.sim.state;
+  const q = mission.sequencer, s = mission.sim.state, { systems } = mission, charge = level(systems);
   return (
     <section className="run panel">
       <h2>{q.current ? commandName(q.current) : 'Fine dei comandi'}</h2>
+      {ACTIVITIES[q.activity] && <p className="note">{ACTIVITIES[q.activity]}</p>}
       <Rows rows={[
-        ['Tempo di lavoro', <>{hours(q.time)} / {WINDOW / 3600} h</>],
+        ['Ora', clockText(systems.hour)],
+        ['Batteria', `${num(charge * 100)} %`, charge < SAFE_LEVEL ? 'bad' : charge < 0.4 ? 'warn' : ''],
         ['Percorsi', meters(q.travelled)],
         ['Pendenza', `${num(s.tilt)}°`, s.tilt > 25 ? 'bad' : s.tilt > 18 ? 'warn' : ''],
         ['Slittamento', `${num(q.slip * 100)} %`, q.slip > 0.8 ? 'bad' : q.slip > 0.4 ? 'warn' : ''],
@@ -67,16 +87,17 @@ export function Report({ mission }) {
       <section className="card panel">
         <span className="caption">Rapporto · sol {r.sol}</span>
         <h1 className="warn">Finestra chiusa, nessun comando inviato</h1>
-        <p>Il rover è rimasto fermo per tutto il sol. {r.planned ? 'Il piano era pronto ma non è partito: ' : ''}premi “Invia al rover” prima che il conto alla rovescia finisca.</p>
+        <p>Il rover è rimasto fermo per tutto il sol. {r.planned ? 'Il piano era pronto ma non è partito: ' : ''}premi “Invia al rover” prima che il conto alla rovescia finisca. La batteria intanto si è ricaricata.</p>
         <div className="actions"><button className="primary" onClick={() => mission.openPlanning()}>Pianifica il sol {r.sol + 1}</button></div>
       </section>
     );
   }
+  const next = mission.sol + (r.safe ? 2 : 1);
   const f = r.failure ? FAILURES[r.failure.reason] : r.reached ? null : r.stuck ? FAILURES.stuck : r.miss > 3 ? FAILURES.astray : null;
   const tone = r.lost ? 'bad' : r.reached ? 'good' : f ? 'warn' : '';
-  const title = r.reached ? `Obiettivo raggiunto in ${mission.sol} sol` : f ? f.title : 'Piano completato';
+  const title = r.reached ? `Obiettivo raggiunto al sol ${r.sol}` : f ? f.title : 'Piano completato';
   const text = r.lost ? f.advice
-    : r.reached ? 'Il rover è accanto al masso. Missione compiuta.'
+    : r.reached ? 'Il rover è accanto al masso. Puoi puntare al prossimo, più lontano.'
       : `${f ? `${f.advice} ` : ''}Mancano ${meters(r.away)} all’obiettivo.`;
   const status = { done: 'eseguito', failed: 'interrotto', pending: 'non eseguito', running: 'interrotto' };
   return (
@@ -84,23 +105,28 @@ export function Report({ mission }) {
       <span className="caption">Rapporto · sol {r.sol}</span>
       <h1 className={tone}>{title}</h1>
       <p>{text}</p>
+      {r.safe && <p className="callout">Batteria al {num(r.dusk * 100)} % a fine giornata: il rover è in <b>safe mode</b>. Il sol {r.sol + 1} è perso, serve a ricaricare.</p>}
       <table>
         <thead><tr><th /><th>Previsto</th><th>Reale</th></tr></thead>
         <tbody>
           <tr><td>Percorso</td><td>{meters(r.planned.travelled)}</td><td>{meters(r.travelled)}</td></tr>
           <tr><td>Durata</td><td>{hours(r.planned.duration)}</td><td>{hours(r.duration)}</td></tr>
+          <tr><td>Batteria a fine sol</td><td>{num(r.plannedDusk * 100)} %</td><td>{num(r.dusk * 100)} %</td></tr>
           <tr><td>Pendenza massima</td><td>{num(r.planned.maxTilt)}°</td><td>{num(r.maxTilt)}°</td></tr>
           <tr><td>Slittamento massimo</td><td>{num(r.planned.maxSlip * 100)} %</td><td>{num(r.maxSlip * 100)} %</td></tr>
         </tbody>
       </table>
       <ul className="log">
-        {r.entries.map((e, i) => <li key={e.id} className={e.status}><b>{i + 1}</b><span>{commandName(e)}</span><i>{status[e.status]}</i></li>)}
+        {r.entries.map((e, i) => <li key={e.id} className={e.status}><b>{i + 1}</b><span>{commandName(e)}</span><i>{NOTES[e.note] ?? status[e.status]}</i></li>)}
       </ul>
+      {(r.received.length > 0 || r.aboard > 0) && (
+        <p>{r.received.length > 0 && <>Ricevute: {r.received.map((k) => PHOTO_NAMES[k.kind]).join(', ')}. Il terreno intorno ora è noto. </>}
+          {r.aboard > 0 && <span className="warn">Ancora a bordo: {r.aboard}. Partiranno con il prossimo “Trasmetti”.</span>}</p>
+      )}
       <p className="note"><span className="swatch planned" /> previsto <span className="swatch driven" /> reale · arrivo a {meters(r.miss)} dal punto previsto</p>
       <div className="actions">
-        {mission.over
-          ? <button className="primary" onClick={() => mission.restart()}>Ricomincia la missione</button>
-          : <button className="primary" onClick={() => mission.openPlanning()}>Pianifica il sol {r.sol + 1}</button>}
+        {!r.lost && <button className="primary" onClick={() => mission.openPlanning()}>{r.reached ? `Nuovo obiettivo, sol ${next}` : `Pianifica il sol ${next}`}</button>}
+        {(r.lost || r.reached) && <button className={r.lost ? 'primary' : ''} onClick={() => mission.restart()}>Ricomincia da capo</button>}
       </div>
     </section>
   );

@@ -40,31 +40,29 @@ function sweep(layer, sunDir, tan, outside) {
   return { top: out, over };
 }
 
+/** One sweep per layer, coarse to fine; tan: tangent of the sun's elevation. */
+export function shadowPass(layers, sunDir, tan) {
+  let coarse = null;
+  return layers.map((layer) => {
+    const c = coarse;
+    const outside = c && ((x, z) => {
+      const i = Math.min(c.layer.n - 1, Math.max(0, Math.round((x - c.layer.x0) / c.layer.res)));
+      const j = Math.min(c.layer.n - 1, Math.max(0, Math.round((z - c.layer.x0) / c.layer.res)));
+      const k = j * c.layer.n + i;
+      // Only the shadowed excess is taken from the coarse grid: its ground may be off by a few decimetres.
+      return c.over[k] > 0.5 ? c.top[k] : -Infinity;
+    });
+    coarse = { layer, ...sweep(layer, sunDir, tan, outside) };
+    return coarse;
+  });
+}
+
 /**
- * Returns, per layer in `layers` (coarse to fine), { umbra, penumbra }: heights above ground below which a point is
- * fully / partly shadowed (negative: the sun clears the ground).
+ * Shadows for one fixed sun. Returns, per layer in `layers` (coarse to fine), { umbra, penumbra }: heights above ground
+ * below which a point is fully / partly shadowed (negative: the sun clears the ground).
  */
 export function computeSunShadows(layers, sunDir, softness = 0.006) {
-  const elevationTan = Math.max(sunDir.y, 0.001) / Math.hypot(sunDir.x, sunDir.z);
-  const results = [];
-  let coarse = null;
-  for (const layer of layers) {
-    const run = (tan, key) => {
-      const c = coarse;
-      const outside = c && ((x, z) => {
-        const i = Math.min(c.layer.n - 1, Math.max(0, Math.round((x - c.layer.x0) / c.layer.res)));
-        const j = Math.min(c.layer.n - 1, Math.max(0, Math.round((z - c.layer.x0) / c.layer.res)));
-        const k = j * c.layer.n + i;
-        // Only the shadowed excess is taken from the coarse grid: its ground may be off by a few decimetres.
-        const excess = c[key].over[k];
-        return excess > 0.5 ? c[key].top[k] : -Infinity;
-      });
-      return sweep(layer, sunDir, tan, outside);
-    };
-    const hi = run(elevationTan + softness, 'hi');
-    const lo = run(Math.max(elevationTan - softness, 0.0005), 'lo');
-    coarse = { layer, hi, lo };
-    results.push({ umbra: hi.over, penumbra: lo.over });
-  }
-  return results;
+  const tan = Math.max(sunDir.y, 0.001) / Math.hypot(sunDir.x, sunDir.z);
+  const high = shadowPass(layers, sunDir, tan + softness), low = shadowPass(layers, sunDir, Math.max(tan - softness, 0.0005));
+  return layers.map((_, i) => ({ umbra: high[i].over, penumbra: low[i].over }));
 }

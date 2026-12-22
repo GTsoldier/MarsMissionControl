@@ -76,7 +76,7 @@
 #ui .forecast, #ui .run { position: absolute; right: 16px; top: 68px; width: 262px; padding: 14px 16px; display: grid; gap: 9px; }
 #ui .verdict { font-weight: 600; }
 
-#ui .signal { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: min(420px, 90vw); padding: 18px 22px; display: grid; gap: 12px; text-align: center; }
+#ui .signal { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); width: min(420px, 90vw); padding: 18px 22px; display: grid; gap: 12px; text-align: center; }
 #ui .signal p { color: var(--soft); }
 #ui .link { display: flex; align-items: center; gap: 12px; font-family: var(--mono); }
 #ui .link div { flex: 1; height: 1px; background: var(--soft); position: relative; }
@@ -85,15 +85,16 @@
 #ui .foot { position: absolute; left: 16px; right: 16px; bottom: 30px; display: grid; gap: 8px; }
 #ui .help { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; text-shadow: 0 1px 3px #000, 0 0 8px #000a; }
 #ui .help button { padding: 0 7px; background: var(--panel); }
-#ui .timeline { padding: 10px 12px; display: grid; gap: 9px; }
+#ui .timeline { padding: 9px 12px; display: grid; gap: 7px; }
 #ui .modes { display: flex; align-items: center; gap: 12px; }
 #ui .track { display: flex; gap: 3px; min-height: 46px; background: #ffffff08; border-radius: 3px; overflow-x: auto; }
 #ui .empty { align-self: center; padding: 0 14px; color: var(--soft); }
 #ui .clip {
-  flex: 1 1 0; min-width: 128px; max-width: 420px; display: grid; grid-template: auto auto / auto 1fr; column-gap: 8px; text-align: left; padding: 5px 10px;
+  flex: 1 1 0; min-width: 156px; max-width: 420px; display: grid; grid-template: auto auto / auto 1fr; column-gap: 8px; text-align: left; padding: 5px 10px;
   border-color: #5eead466; background: #5eead41a;
 }
 #ui .clip:disabled { opacity: 1; }
+#ui .clip span, #ui .clip i { overflow: hidden; text-overflow: ellipsis; }
 #ui .clip b { font-family: var(--mono); color: var(--accent); }
 #ui .clip i { grid-column: 2; font: 400 12px var(--mono); color: var(--soft); }
 #ui .clip.warn { border-color: #f5a52488; background: #f5a5241f; color: var(--text); } #ui .clip.warn b { color: var(--warn); }
@@ -103,8 +104,35 @@
 #ui .clip.running { background: #5eead440; border-color: var(--accent); }
 #ui .editor { display: flex; align-items: center; gap: 8px; }
 #ui .tag { font: 600 13px var(--mono); color: var(--accent); }
-#ui .total { font-family: var(--mono); } #ui .total em { font-style: normal; color: var(--soft); }
 #ui .remove:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+
+#ui .clock { font-family: var(--mono); margin-left: 6px; }
+#ui .battery { display: inline-flex; align-items: center; gap: 8px; }
+#ui .cell { width: 34px; height: 12px; border: 1px solid var(--soft); border-radius: 2px; padding: 1px; }
+#ui .cell i { display: block; height: 100%; background: var(--text); }
+#ui .cell.warn i { background: var(--warn); } #ui .cell.bad i { background: var(--bad); }
+#ui .charge { height: 8px; border-radius: 2px; background: #ffffff1a; } #ui .charge i { display: block; height: 100%; border-radius: 2px; background: var(--text); }
+#ui .callout { border-left: 2px solid var(--bad); padding-left: 10px; }
+
+/* The day: battery line, orbiter passes, command blocks. Planned = turquoise, real = white, as on the ground. */
+#ui .day { position: relative; padding: 0 44px 16px 62px; }
+#ui .day .name { position: absolute; left: 0; top: 14px; color: var(--soft); font-size: 12px; }
+#ui .plot { position: relative; height: 62px; background: #ffffff08; border-bottom: 1px solid var(--line); touch-action: none; }
+#ui .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#ui .plot path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+#ui .plot .limit { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 3 4; opacity: .8; }
+#ui .plot .area { fill: #5eead41a; } #ui .plot .planned { stroke: var(--accent); } #ui .plot .real { stroke: #f4efe6; }
+#ui .limit-name { position: absolute; right: 6px; font-size: 11px; line-height: 13px; color: var(--soft); }
+#ui .last { position: absolute; left: 100%; margin-left: 6px; transform: translateY(-50%); font: 600 12px var(--mono); white-space: nowrap; }
+#ui .orbiter { position: absolute; top: 0; bottom: 0; background: #ffffff24; }
+#ui .orbiter span { position: absolute; left: 100%; top: 0; margin-left: 5px; font-size: 11px; line-height: 13px; color: var(--soft); white-space: nowrap; }
+#ui .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); }
+#ui .cross div { position: absolute; bottom: 100%; left: 0; padding: 4px 8px; background: #0e141b; border: 1px solid var(--line); border-radius: 3px; font-size: 12px; white-space: nowrap; }
+#ui .cross div.left { left: auto; right: 0; }
+#ui .blocks { position: relative; height: 5px; margin-top: 2px; }
+#ui .blocks i { position: absolute; top: 0; bottom: 0; border-radius: 1px; background: var(--accent); box-shadow: -1px 0 #0e141b; }
+#ui .blocks .warn { background: var(--warn); } #ui .blocks .bad { background: var(--bad); }
+#ui .hours { position: relative; } #ui .hours span { position: absolute; top: 1px; transform: translateX(-50%); font: 400 11px var(--mono); color: var(--soft); }
 
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #labels > div { position: absolute; left: 0; top: 0; padding: 1px 7px; background: var(--panel); border: 1px solid var(--accent); border-radius: 3px; font: 600 12px/1.5 var(--mono); color: var(--accent); }

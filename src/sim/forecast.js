@@ -2,6 +2,10 @@
 // Quasi-static and instant: along the path, the attitude comes from the ground under the six wheels and the slip from
 // the same soil model as the real thing. It only uses what is known: elsewhere small rocks and soft sand are missing.
 import { soilAt, SINK_DRAG } from './soil.js';
+import { DAY_END } from './sol.js';
+import {
+  CUTOFF, LOADS, PHOTOS, WARM, copySystems, drivePower, level, nextPass, pass, sleepUntil, store, stored, transmit,
+} from './systems.js';
 import { MAX_SPEED, TIP_ANGLE } from './roverSim.js';
 import { DRIVE_MODES, TURN_RATE, ARRIVED, pursuit, goesBackwards } from './commands.js';
 import { findWay, HAZARD_RANGE, wrap } from './autonav.js';
@@ -45,9 +49,22 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
     };
   }
 
-  function run(commands, start) {
+  /** systems: state of the rover when the plan starts; left untouched. */
+  function run(commands, start, now) {
+    const systems = copySystems(now), history = [{ hour: systems.hour, level: level(systems) }];
     let { x, z, heading } = start, time = 0, travelled = 0, sink = 0, problem = null, rock = null;
     const belief = { x, z }, path = [], results = [];
+    /** Time passes with a load in W; stops the plan when the battery or the day are over. */
+    const spend = (index, seconds, load, options) => {
+      for (let left = seconds; left > 0 && !problem;) {
+        const dt = Math.min(left, 300);
+        pass(systems, dt, load, options);
+        time += dt; left -= dt;
+        if (systems.hour - history[history.length - 1].hour > 0.04) history.push({ hour: systems.hour, level: level(systems) });
+        if (systems.hour >= DAY_END) problem = { index, reason: 'time', x, z };
+        else if (level(systems) < CUTOFF) problem = { index, reason: 'power', x, z };
+      }
+    };
     const sample = (p, slip, result) => {
       const risk = Math.abs(p.roll) > TIP_ANGLE - 4 || p.tilt > 27 || slip > 0.8 || p.climb > HUGE_ROCK ? 2
         : p.tilt > 18 || slip > 0.4 || p.climb > HIGH_ROCK ? 1 : 0;
@@ -62,12 +79,33 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
     sample(pose(x, z, heading, seenRocks(x, z, 2.5)), 0, null);
 
     commands.forEach((command, index) => {
-      const result = { duration: 0, maxTilt: 0, maxSlip: 0, risk: 0, samples: 0, unknown: 0, reached: true, skipped: !!problem };
+      const result = { duration: 0, maxTilt: 0, maxSlip: 0, risk: 0, samples: 0, unknown: 0, reached: true, skipped: !!problem, note: null, heat: 0, from: systems.hour, charge: level(systems) };
       results.push(result);
       const began = time;
-      if (!problem && command.type === 'wait') time += command.minutes * 60;
+      const moving = { moving: true };
+      if (!problem && (command.type === 'drive' || command.type === 'turn') && systems.temperature < WARM) {
+        result.heat = (WARM - systems.temperature) * 60;
+        spend(index, result.heat, LOADS.heat, { heater: true });
+      }
+      if (!problem && command.type === 'wait') spend(index, command.minutes * 60, LOADS.sleep);
+      if (!problem && command.type === 'photo') {
+        spend(index, PHOTOS[command.kind].minutes * 60, LOADS[command.kind]);
+        if (!problem && !store(systems, command.kind, x, z)) result.note = 'memory';
+      }
+      if (!problem && command.type === 'relay') {
+        const orbiter = nextPass(systems);
+        if (!orbiter) result.note = 'nopass';
+        else {
+          spend(index, Math.max(0, orbiter.start - systems.hour) * 3600, LOADS.sleep);
+          for (let more = true; more && systems.hour < orbiter.end && !problem;) {
+            more = transmit(systems, orbiter, 30);
+            spend(index, 30, LOADS.relay);
+          }
+          if (stored(systems) > 0) result.note = 'partial';
+        }
+      }
       if (!problem && command.type === 'turn') {
-        time += Math.abs(command.angle) / TURN_RATE + STEER_TIME;
+        spend(index, Math.abs(command.angle) / TURN_RATE + STEER_TIME, LOADS.turn, moving);
         heading = wrap(heading + command.angle);
         sample(pose(x, z, heading, seenRocks(x, z, 2.5)), 0, result);
       }
@@ -77,9 +115,9 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
         let { d, bearing } = aim();
         const back = goesBackwards(wrap(bearing - heading), d), dir = back ? -1 : 1;
         const turn = wrap(bearing + (back ? Math.PI : 0) - heading);
-        if (Math.abs(turn) > 0.35 && d > ARRIVED) { heading = wrap(heading + turn); time += Math.abs(turn) / TURN_RATE + STEER_TIME; }
+        if (Math.abs(turn) > 0.35 && d > ARRIVED) { heading = wrap(heading + turn); spend(index, Math.abs(turn) / TURN_RATE + STEER_TIME, LOADS[command.mode], moving); }
         let list = [], listAt = null, arc = 0, stalled = 0, detours = 0;
-        for (let i = 0; i < 8000 && d > ARRIVED; i++) {
+        for (let i = 0; i < 8000 && d > ARRIVED && !problem; i++) {
           if (!listAt || Math.hypot(x - listAt.x, z - listAt.z) > 2) { list = seenRocks(x, z, HAZARD_RANGE + 2); listAt = { x, z }; }
           let err = wrap(bearing + (back ? Math.PI : 0) - heading);
           if (d < 1.5 && Math.abs(err) > 1.2) break;
@@ -91,7 +129,7 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
               if (!way) { problem = { index, reason: 'blocked', x, z }; break; }
               if (way.turn !== undefined) {
                 detours++;
-                time += Math.abs(wrap(way.turn - heading)) / TURN_RATE + STEER_TIME;
+                spend(index, Math.abs(wrap(way.turn - heading)) / TURN_RATE + STEER_TIME, LOADS[command.mode], moving);
                 heading = way.turn;
                 i--;
                 continue;
@@ -112,9 +150,10 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
           x += sx; z += sz;
           travelled += Math.abs(step);
           if (command.mode === 'blind') { belief.x += Math.sin(heading) * DS * level * dir; belief.z += Math.cos(heading) * DS * level * dir; } else { belief.x += sx; belief.z += sz; }
-          time += DS / speed;
+          spend(index, DS / speed, LOADS[command.mode] + drivePower(need, speed), moving);
           sample(p, slip, result);
           stalled = slip > 0.95 ? stalled + 1 : 0;
+          if (problem) break;
           if (Math.abs(p.roll) > TIP_ANGLE) problem = { index, reason: 'rolled', x, z };
           else if (p.tilt > mode.tilt) problem = { index, reason: 'tilt', x, z };
           else if (slip > mode.slip && stalled > 2) problem = { index, reason: 'slip', x, z };
@@ -123,15 +162,21 @@ export function createForecaster({ field, rocks, knowledge, geometry }) {
           if (problem) break;
           ({ d, bearing } = aim());
         }
-        time += STEER_TIME;
+        if (!problem) spend(index, STEER_TIME, LOADS[command.mode], moving);
       }
       result.reached = !problem;
       result.duration = time - began;
+      result.to = systems.hour;
+      result.used = result.charge - level(systems);
       result.end = path.length - 1;
     });
+    history.push({ hour: systems.hour, level: level(systems) });
+    // The rest of the day asleep, until the battery is judged.
+    const finish = systems.hour;
+    while (systems.hour < DAY_END - 1e-6) { sleepUntil(systems, Math.min(DAY_END, systems.hour + 0.5)); history.push({ hour: systems.hour, level: level(systems) }); }
     const total = path.length - 1;
     return {
-      path, results, duration: time, travelled, problem, rock,
+      path, results, duration: time, travelled, problem, rock, history, finish, dusk: level(systems), memory: systems.memory,
       end: path[path.length - 1],
       maxTilt: Math.max(0, ...results.map((r) => r.maxTilt)),
       maxSlip: Math.max(0, ...results.map((r) => r.maxSlip)),

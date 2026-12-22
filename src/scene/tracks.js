@@ -167,6 +167,7 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
     }
   };
   group.userData.lay = lay;
+  group.userData.setSun = (d) => sun.value.set(d.x, d.z).divideScalar(Math.max(d.y, 0.05));
   /** Remember the tracks as they are; rewind() goes back there (free driving leaves no trace), clear() removes all. */
   group.userData.mark = () => { for (const r of ribbons) r.saved = { rows: r.rows, tip: r.tip }; };
   const cut = (r, rows, tip) => {

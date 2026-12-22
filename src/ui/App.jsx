@@ -2,7 +2,10 @@
 import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Forecast, Timeline } from './Planner.jsx';
-import { Briefing, Execution, FreeDriving, Report, Signal } from './Cards.jsx';
+import { clockText } from '../sim/sol.js';
+import { level } from '../sim/systems.js';
+import { Battery } from './DayChart.jsx';
+import { Briefing, Execution, FreeDriving, Report, Resting, Signal } from './Cards.jsx';
 import { countdown, meters } from './format.js';
 import './ui.css';
 
@@ -13,7 +16,8 @@ function TopBar({ mission, session }) {
   const urgent = mission.left < 30 ? 'bad' : mission.left < 60 ? 'warn' : '';
   return (
     <header className="top panel">
-      <strong>Sol {mission.sol}</strong>
+      <strong>Sol {mission.sol} <span className="clock">{clockText(mission.systems.hour)}</span></strong>
+      <Battery level={level(mission.systems)} />
       <nav>{PHASES.map(([k, name], i) => <span key={k} className={i === at ? 'on' : i < at ? 'past' : ''}>{name}</span>)}</nav>
       {mission.phase === 'plan' && <span className="stat">Finestra radio <b className={urgent}>{countdown(mission.left)}</b></span>}
       {(mission.phase === 'plan' || mission.phase === 'report') && <span className="stat">Obiettivo a <b>{meters(mission.goalDistance)}</b></span>}
@@ -47,10 +51,11 @@ function App({ mission, session }) {
   if (session.free.active) return <><FreeDriving session={session} /><div className="foot"><Help {...props} /></div></>;
   return (
     <>
-      {phase !== 'briefing' && <TopBar {...props} />}
+      {!['briefing', 'night', 'idle'].includes(phase) && <TopBar {...props} />}
       {phase === 'briefing' && <Briefing {...props} />}
       {phase === 'plan' && <Forecast mission={mission} />}
       {(phase === 'uplink' || phase === 'downlink') && <Signal mission={mission} />}
+      {(phase === 'night' || phase === 'idle') && <Resting mission={mission} />}
       {phase === 'run' && <Execution {...props} />}
       {phase === 'report' && <Report mission={mission} />}
       <div className="foot">

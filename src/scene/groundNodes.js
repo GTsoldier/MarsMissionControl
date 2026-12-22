@@ -96,5 +96,16 @@ export function createGroundNodes(field, tex) {
     return mix(float(1), lit, rw);
   })();
 
-  return { height, slope, reliefLight, baseUV, regionUV, farUV, baseWeight, regionWeight };
+  /** The same for a moving sun: textures from sunPathTexture, hour as a uniform. */
+  const reliefLightAt = (pathBase, pathRegion, hour) => Fn(() => {
+    const p = positionWorld.xz.toVar();
+    const w = baseWeight(p).toVar();
+    const s = mix(texture(pathRegion, regionUV(p)).level(0), texture(pathBase, baseUV(p)).level(0), w).toVar();
+    const above = max(positionWorld.y.sub(s.a).sub(0.25), 0).mul(w);
+    const early = above.div(max(s.b, 0.5)).toVar(); // what stands higher is lit earlier and longer
+    const lit = smoothstep(-0.03, 0.03, hour.sub(s.r).add(early)).mul(smoothstep(-0.03, 0.03, s.g.sub(hour).add(early)));
+    return mix(float(1), lit, regionWeight(p));
+  })();
+
+  return { height, slope, reliefLight, reliefLightAt, baseUV, regionUV, farUV, baseWeight, regionWeight };
 }

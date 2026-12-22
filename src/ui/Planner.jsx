@@ -1,8 +1,16 @@
 // Planning: the command timeline at the bottom and the forecast at the side.
-import { WINDOW } from '../sim/commands.js';
-import { MODES, FORECAST_PROBLEMS, commandName, degrees, hours, meters, num } from './format.js';
+import { MEMORY, PHOTOS, SAFE_LEVEL, stored } from '../sim/systems.js';
+import { clockText } from '../sim/sol.js';
+import { DayChart } from './DayChart.jsx';
+import { MODES, FORECAST_PROBLEMS, NOTES, commandName, degrees, hours, meters, num } from './format.js';
 
 const TONES = ['', 'warn', 'bad'];
+const HINTS = {
+  wait: 'Il rover dorme: ricarica le batterie, e intanto l’aria si scalda.',
+  turn: 'Sulla sabbia scava: usalo dove il terreno è chiaro.',
+  photo: ({ kind }) => `${PHOTOS[kind].size} Mbit. Una volta trasmessa, rende noto il terreno per ${PHOTOS[kind].reveals} m intorno.`,
+  relay: 'Aspetta il prossimo orbiter dormendo, poi invia le foto a Terra.',
+};
 
 function Editor({ mission, command, index }) {
   const { id, type } = command;
@@ -19,9 +27,10 @@ function Editor({ mission, command, index }) {
       {type === 'turn' && [-45, -15, 15, 45].map((a) => (
         <button key={a} onClick={() => set({ angle: clampTurn(command.angle + (a * Math.PI) / 180, a) })}>{a > 0 ? '↺' : '↻'} {Math.abs(a)}°</button>
       ))}
-      {type === 'wait' && [-15, 15].map((m) => (
-        <button key={m} disabled={command.minutes + m < 15 || command.minutes + m > 120} onClick={() => set({ minutes: command.minutes + m })}>{m > 0 ? '+' : '−'} 15 min</button>
+      {type === 'wait' && [-60, -15, 15, 60].map((m) => (
+        <button key={m} disabled={command.minutes + m < 15 || command.minutes + m > 480} onClick={() => set({ minutes: command.minutes + m })}>{m > 0 ? '+' : '−'} {Math.abs(m)} min</button>
       ))}
+      {HINTS[type] && <span className="hint">{typeof HINTS[type] === 'function' ? HINTS[type](command) : HINTS[type]}</span>}
       <span className="gap" />
       <button disabled={index === 0} onClick={() => mission.shift(id, -1)} aria-label="Anticipa">←</button>
       <button disabled={index === mission.commands.length - 1} onClick={() => mission.shift(id, 1)} aria-label="Posticipa">→</button>
@@ -58,7 +67,7 @@ function ModePicker({ mission }) {
 export function Timeline({ mission }) {
   const { commands, forecast, phase, sequencer } = mission, planning = phase === 'plan';
   const selected = commands.findIndex((c) => c.id === mission.selected);
-  const over = forecast.duration > WINDOW;
+  const add = (command) => mission.add(command);
   return (
     <section className="timeline panel">
       {planning && <ModePicker mission={mission} />}
@@ -69,22 +78,25 @@ export function Timeline({ mission }) {
           const status = log ? log.status : r.skipped ? 'skipped' : '';
           return (
             <button
-              key={c.id} className={`clip ${status} ${log ? '' : TONES[r.risk]} ${c.id === mission.selected ? 'on' : ''}`}
+              key={c.id} className={`clip ${status} ${log ? '' : TONES[Math.max(r.risk, r.note ? 1 : 0)]} ${c.id === mission.selected ? 'on' : ''}`}
               style={{ flexGrow: Math.max(r.duration, 240) }} disabled={!planning} onClick={() => mission.select(c.id)}
             >
-              <b>{i + 1}</b><span>{commandName(c)}</span><i>{r.skipped ? 'non eseguito' : hours(r.duration)}</i>
+              <b>{i + 1}</b><span>{commandName(c)}</span><i>{r.skipped ? 'non eseguito' : NOTES[(log ?? r).note] ?? `${clockText(r.from)} · ${hours(r.duration)}`}</i>
             </button>
           );
         })}
       </div>
+      <DayChart mission={mission} />
       {planning && selected >= 0 && <Editor mission={mission} command={commands[selected]} index={selected} />}
       {planning && (
         <div className="actions">
-          <button disabled={mission.full} onClick={() => mission.add({ type: 'turn', angle: Math.PI / 4 })}>+ Ruota</button>
-          <button disabled={mission.full} onClick={() => mission.add({ type: 'wait', minutes: 30 })}>+ Attendi</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'turn', angle: Math.PI / 4 })}>+ Ruota</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'wait', minutes: 60 })}>+ Attendi</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'photo', kind: 'navcam' })}>+ Navcam</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'photo', kind: 'panorama' })}>+ Panorama</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'relay' })}>+ Trasmetti</button>
           <button disabled={!commands.length} onClick={() => mission.edit(() => mission.clearPlan())}>Svuota</button>
           <span className="gap" />
-          <span className={`total ${over ? 'warn' : ''}`}>{hours(forecast.duration)} <em>di 4 h</em></span>
           <button className="primary" disabled={!commands.length} onClick={() => mission.send()}>Invia al rover</button>
         </div>
       )}
@@ -95,24 +107,30 @@ export function Timeline({ mission }) {
 export function Forecast({ mission }) {
   const { forecast: f, commands, goal } = mission;
   if (!commands.length) return null;
-  const left = Math.hypot(goal.x - f.end.x, goal.z - f.end.z), over = f.duration > WINDOW;
+  const left = Math.hypot(goal.x - f.end.x, goal.z - f.end.z), unsafe = f.dusk < SAFE_LEVEL;
+  const heat = f.results.reduce((n, r) => n + r.heat, 0), aboard = stored(f), photos = f.memory.length;
   const rows = [
     ['Percorso', meters(f.travelled)],
-    ['Durata', hours(f.duration), over ? 'warn' : ''],
+    ['Fine dei comandi', clockText(f.finish)],
+    heat > 60 && ['Riscaldamento motori', hours(heat)],
+    ['Batteria a fine sol', `${num(f.dusk * 100)} %`, unsafe ? 'bad' : f.dusk < SAFE_LEVEL + 0.1 ? 'warn' : ''],
     ['Pendenza massima', degrees((f.maxTilt * Math.PI) / 180), f.maxTilt > 27 ? 'bad' : f.maxTilt > 18 ? 'warn' : ''],
     ['Slittamento massimo', `${num(f.maxSlip * 100)} %`, f.maxSlip > 0.8 ? 'bad' : f.maxSlip > 0.4 ? 'warn' : ''],
     ['Terreno mai visto', `${num(f.unknown * 100)} %`, f.unknown > 0.5 ? 'warn' : ''],
-  ];
+    photos > 0 && ['Foto non inviate', `${num(aboard)} / ${MEMORY} Mbit`, aboard > 0 ? 'warn' : ''],
+  ].filter(Boolean);
   return (
     <section className="forecast panel">
       <h2>Previsione</h2>
       {f.problem ? <p className="verdict bad">{f.problem.index + 1}. {FORECAST_PROBLEMS[f.problem.reason]}</p>
-        : f.rock ? <p className="verdict warn">{f.rock.index + 1}. Passa sopra una roccia alta: aggirala o usa la guida autonoma</p>
-        : left < 6 ? <p className="verdict good">Arriva all’obiettivo</p>
-          : <p className="verdict">Si ferma a {meters(left)} dall’obiettivo</p>}
+        : unsafe ? <p className="verdict bad">Batteria troppo bassa a fine sol: safe mode, perdi il sol dopo</p>
+          : f.rock ? <p className="verdict warn">{f.rock.index + 1}. Passa sopra una roccia alta: aggirala o usa la guida autonoma</p>
+            : left < 6 ? <p className="verdict good">Arriva all’obiettivo</p>
+              : <p className="verdict">Si ferma a {meters(left)} dall’obiettivo</p>}
       <Rows rows={rows} />
-      {over && <p className="note warn">Il rover lavora 4 ore per sol: il resto non verrà eseguito.</p>}
-      {f.unknown > 0.05 && <p className="note">Tratteggio: visto solo dall’orbita. Rocce sotto il metro e sabbia soffice non compaiono nella previsione.</p>}
+      {heat > 60 && <p className="note">Al mattino i motori sono freddi. Se parti più tardi, il riscaldamento costa meno.</p>}
+      {aboard > 0 && <p className="note">Le foto contano solo quando arrivano intere a Terra: aggiungi un “Trasmetti”.</p>}
+      {f.unknown > 0.05 && <p className="note">Tratteggio: visto solo dall’orbita, senza rocce piccole e sabbia soffice.</p>}
     </section>
   );
 }

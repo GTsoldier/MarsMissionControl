@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, uniform, vec3, float, mix, smoothstep, pow, max, exp, clamp, positionLocal, normalize,
+  Fn, If, uniform, vec3, float, mix, smoothstep, pow, max, exp, clamp, positionLocal, normalize, floor, hash, dot,
 } from 'three/tsl';
 
 /**
@@ -12,6 +12,8 @@ import {
 export function createMarsSky() {
   const sunDirection = uniform(new THREE.Vector3(0, 1, 0));
   const intensity = uniform(1.0);
+  const night = uniform(0); // 0 day, 1 full night: stars
+  const starFrame = uniform(new THREE.Matrix3()); // turns with the sky
 
   const zenithDay = uniform(new THREE.Color(0x8e5f42));
   const horizonDay = uniform(new THREE.Color(0xd9a77c));
@@ -55,8 +57,23 @@ export function createMarsSky() {
     return mix(color, horizonDusk.mul(0.5), below).mul(intensity);
   });
 
+  /** Stars: at most one per cell of a grid on the unit sphere. The dust hides them near the horizon. */
+  const stars = Fn(([dir]) => {
+    const out = float(0).toVar();
+    If(night.greaterThan(0), () => {
+      const p = starFrame.mul(dir).mul(70).toVar(), cell = floor(p).toVar();
+      const seed = dot(cell.add(100), vec3(1, 211, 44521)).toVar();
+      const at = vec3(hash(seed), hash(seed.add(0.33e6)), hash(seed.add(0.71e6))).mul(0.6).add(0.2);
+      const bright = pow(hash(seed.add(1.3e6)), 9);
+      const d = p.sub(cell).sub(at).length();
+      out.assign(smoothstep(float(0.05).add(bright.mul(0.05)), 0, d).mul(bright.mul(1.4).add(0.05)));
+      out.mulAssign(smoothstep(0.03, 0.4, dir.y).mul(night));
+    });
+    return out;
+  });
+
   const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
-  mat.colorNode = radiance(normalize(positionLocal), float(1));
+  mat.colorNode = radiance(normalize(positionLocal), float(1)).add(vec3(1, 0.95, 0.88).mul(stars(normalize(positionLocal))));
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), mat);
   mesh.scale.setScalar(9000);
   mesh.frustumCulled = false;
@@ -71,6 +88,8 @@ export function createMarsSky() {
     hazeColor,
     sunDirection,
     intensity,
+    night,
+    starFrame,
     colors: { zenithDay, horizonDay, zenithDusk, horizonDusk, aureoleColor },
   };
 }

@@ -2,6 +2,7 @@
 //   G  free driving; there, WASD switch between rover and camera      Esc  back to the mission
 //   C  film camera / chase     + -  time     R  rover upright (free driving)     H  see rover and destination
 import { FreeDrive } from '../sim/freeDrive.js';
+import { sunAt, DAY_END } from '../sim/sol.js';
 import { Director } from '../camera/director.js';
 
 const FREE_SCALE = 30, RUN_SCALE = 60;
@@ -84,6 +85,7 @@ export class Session {
     explorer.follow(null);
     if (phase === 'briefing') { this.tracks?.clear(); explorer.flyTo(explorer.home); }
     else if (phase === 'plan' || phase === 'report') this.overview();
+    else if (phase === 'downlink' || phase === 'idle' || phase === 'night') this.sunset();
   }
 
   /** Planning: rover and destination in one view, from behind the rover. Report: the drive just done, beside the card. */
@@ -99,6 +101,12 @@ export class Session {
     }, 2);
   }
 
+  /** Low shot of the rover against the setting sun, while the hours run. */
+  sunset() {
+    const r = this.rover(), sun = sunAt(DAY_END);
+    this.explorer.flyTo({ x: r.x - sun.z * 1.2, z: r.z + sun.x * 1.2, lift: 1.5, yaw: Math.atan2(-sun.x, -sun.z) + 0.3, pitch: -0.02, dist: 10 }, 1.8);
+  }
+
   toggleCamera() {
     const { explorer, director, mission, free } = this;
     if (mission.phase === 'run') {
@@ -108,7 +116,7 @@ export class Session {
   }
 
   /** The plan is drawn on the ground, except over the film shots. */
-  get overlay() { return !this.free.active && !this.director.on && this.mission.phase !== 'briefing'; }
+  get overlay() { return !this.free.active && !this.director.on && !['briefing', 'downlink', 'idle', 'night'].includes(this.mission.phase); }
 
   update(dt) {
     const { free, mission, clock, sim } = this;

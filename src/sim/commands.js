@@ -1,7 +1,11 @@
 // Rover commands and the on-board sequencer that runs them on the simulated rover (docs/GAME-DESIGN.md, "Comandi").
 //   { type: 'drive', mode: 'blind' | 'visual' | 'auto', x, z }   { type: 'turn', angle }   { type: 'wait', minutes }
+//   { type: 'photo', kind: 'navcam' | 'panorama' }   { type: 'relay' }: sleep until the next orbiter, then transmit
 // Angles in radians, positive = left. A command that fails stops the sequence: the rover waits for Earth.
 import { MAX_SPEED, STEP } from './roverSim.js';
+import { DAY_END } from './sol.js';
+import { SINK_DRAG } from './soil.js';
+import { CUTOFF, LOADS, PHOTOS, WARM, drivePower, level, nextPass, pass, store, stored, transmit } from './systems.js';
 import { findWay, HAZARD_RANGE, wrap } from './autonav.js';
 
 /**
@@ -13,26 +17,29 @@ export const DRIVE_MODES = {
   visual: { speed: 0.5, tilt: 27, slip: 0.65 },
   auto: { speed: 0.35, tilt: 26, slip: 0.6 },
 };
-export const WINDOW = 4 * 3600; // seconds of activity in a sol
 export const TURN_RATE = MAX_SPEED / 1.5; // rad/s, as in RoverSim
 export const ARRIVED = 0.35; // metres
 const MAX_CURVATURE = 0.22;
 const REVERSE_RANGE = 12; // a waypoint this close and behind is reached backwards, without turning
-const WAIT_SPEEDUP = 20; // waiting is shown even faster
+const SPEEDUP = { wait: 20, heat: 12, photo: 6, relay: 5 }; // with the wheels still, time is shown even faster
 
 /** Steering toward a goal d metres away, err radians off the nose. */
 export const pursuit = (err, d) => Math.min(MAX_CURVATURE, Math.max(-MAX_CURVATURE, (2 * Math.sin(err)) / Math.max(d, 2)));
 export const goesBackwards = (err, d) => Math.abs(err) > 2.1 && d < REVERSE_RANGE;
 
 export class Sequencer {
-  constructor(sim, rocks, commands, limit = WINDOW) {
-    Object.assign(this, { sim, rocks, commands, limit });
+  /** systems: battery, temperature, memory and clock (systems.js), changed as the sequence runs. */
+  constructor(sim, rocks, commands, systems) {
+    Object.assign(this, { sim, rocks, commands, systems });
     this.index = -1;
     this.time = 0;
     this.done = false;
     this.failure = null; // { index, reason }
-    this.log = commands.map(() => ({ status: 'pending', duration: 0, maxTilt: 0, maxSlip: 0 }));
+    this.log = commands.map(() => ({ status: 'pending', duration: 0, maxTilt: 0, maxSlip: 0, note: null }));
+    this.history = [{ hour: systems.hour, level: level(systems) }]; // battery through the day
     const { position: p } = sim.state;
+    this.orbiter = null;
+    this.activity = null; // what the rover is busy with: heat, wait, photo, relay or move
     this.last = { x: p.x, z: p.z };
     this.belief = { x: p.x, z: p.z }; // where the rover thinks it is
     this.path = [{ x: p.x, z: p.z }];
@@ -54,6 +61,7 @@ export class Sequencer {
     this.settle = 0;
     this.detours = 0;
     this.think = 0;
+    this.warm = false;
     if (this.index >= this.commands.length) { this.finish(); return; }
     this.log[this.index].status = 'running';
     this.startHeading = this.sim.state.heading;
@@ -68,6 +76,7 @@ export class Sequencer {
   finish() {
     this.sim.drive();
     this.done = true;
+    this.history.push({ hour: this.systems.hour, level: level(this.systems) });
     const { position: p } = this.sim.state;
     this.path.push({ x: p.x, z: p.z });
   }
@@ -82,7 +91,8 @@ export class Sequencer {
       if (sim.speed < 0.01 || (this.tumble = (this.tumble ?? 0) + STEP) > 12) this.fail('rolled');
       return !this.done;
     }
-    if (this.time > this.limit) { this.fail('time'); return false; }
+    if (this.systems.hour >= DAY_END) { this.fail('time'); return false; }
+    if (level(this.systems) < CUTOFF) { this.fail('power'); return false; }
 
     // Position as the rover believes it: wheel turns when blind, camera tracking otherwise.
     const dx = s.position.x - this.last.x, dz = s.position.z - this.last.z;
@@ -100,17 +110,54 @@ export class Sequencer {
     log.maxTilt = Math.max(log.maxTilt, s.tilt);
     if (!sim.parked) log.maxSlip = Math.max(log.maxSlip, this.slip);
 
-    let dt = STEP;
-    if (command.type === 'wait') {
-      if (sim.parked) dt *= WAIT_SPEEDUP;
+    const { systems } = this, moves = command.type === 'drive' || command.type === 'turn';
+    if (moves && systems.temperature >= WARM) this.warm = true;
+    let dt = STEP, load = LOADS.sleep;
+    const still = (activity) => { this.activity = activity; if (sim.parked) dt *= SPEEDUP[activity]; };
+    if (moves && !this.warm) {
+      still('heat');
+      load = LOADS.heat;
+    } else if (command.type === 'wait') {
+      still('wait');
       if (this.elapsed >= command.minutes * 60) { this.next(); return !this.done; }
+    } else if (command.type === 'photo') {
+      still('photo');
+      load = LOADS[command.kind];
+      if (this.elapsed >= PHOTOS[command.kind].minutes * 60) {
+        if (!store(systems, command.kind, s.position.x, s.position.z)) log.note = 'memory';
+        this.next();
+        return !this.done;
+      }
+    } else if (command.type === 'relay') {
+      const orbiter = (this.orbiter ??= nextPass(systems));
+      if (!orbiter || systems.hour >= orbiter.end) {
+        log.note = !orbiter ? 'nopass' : stored(systems) > 0 ? 'partial' : null;
+        this.orbiter = null;
+        this.next();
+        return !this.done;
+      }
+      if (systems.hour < orbiter.start) still('wait');
+      else {
+        still('relay');
+        load = LOADS.relay;
+        if (!transmit(systems, orbiter, dt)) { this.orbiter = null; this.next(); return !this.done; }
+      }
     } else if (this.phase === 'settle') {
       this.settle += STEP;
       if (sim.parked || this.settle > 4) { this.next(); return !this.done; }
     } else if (command.type === 'turn') this.turnTo(this.startHeading + command.angle, s.heading, 'settle');
     else this.driveTo(command, s);
     if (this.done) return false;
+    if (moves && this.warm) {
+      this.activity = 'move';
+      load = LOADS[command.mode ?? 'turn'];
+      let need = 0, rim = 0;
+      for (const w of sim.wheels) { need += w.soil.drag + (SINK_DRAG * w.sink) / sim.geo.radius; rim += w.omega * sim.geo.radius; }
+      load += drivePower(need / 6 + Math.tan((s.pitch * Math.PI) / 180) * Math.sign(rim), rim / 6);
+    }
     sim.step();
+    pass(systems, dt, load, { heater: this.activity === 'heat', moving: this.activity === 'move' });
+    if (systems.hour - this.history[this.history.length - 1].hour > 0.05) this.history.push({ hour: systems.hour, level: level(systems) });
     this.time += dt;
     this.elapsed += dt;
     log.duration = this.elapsed;

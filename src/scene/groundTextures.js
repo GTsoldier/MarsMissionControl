@@ -69,6 +69,18 @@ export function createGroundTextures(field) {
   };
 }
 
+/** Lit hours of one layer (sunPath.js): RGBA half = hour lit, hour in shadow, speed of the shadow top, ground height. */
+export function sunPathTexture(layer, { rise, set, rate }) {
+  const a = new Float32Array(rise.length * 4);
+  for (let i = 0; i < rise.length; i++) {
+    a[i * 4] = rise[i];
+    a[i * 4 + 1] = set[i];
+    a[i * 4 + 2] = Math.min(rate[i], 2000);
+    a[i * 4 + 3] = layer.data[i];
+  }
+  return dataTexture(toHalf(a), layer.n, THREE.RGBAFormat, THREE.HalfFloatType);
+}
+
 /** Relief shadow of one layer: RGBA half = umbra height, penumbra height, ground height, 1. */
 export function shadowTexture(layer, { umbra, penumbra }) {
   const a = new Float32Array(umbra.length * 4);
