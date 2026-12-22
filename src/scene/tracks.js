@@ -167,5 +167,16 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
     }
   };
   group.userData.lay = lay;
+  /** Remember the tracks as they are; rewind() goes back there (free driving leaves no trace), clear() removes all. */
+  group.userData.mark = () => { for (const r of ribbons) r.saved = { rows: r.rows, tip: r.tip }; };
+  const cut = (r, rows, tip) => {
+    Object.assign(r, { rows, tip, last: null });
+    r.geo.setDrawRange(0, Math.max(0, rows - 1) * (COLUMNS - 1) * 6);
+    r.mesh.visible = rows > 4;
+  };
+  group.userData.rewind = () => {
+    for (const r of ribbons) if (r.saved && r.rows >= r.saved.rows) cut(r, r.saved.rows, r.saved.tip); else cut(r, 0, null);
+  };
+  group.userData.clear = () => { for (const r of ribbons) cut(r, 0, null); };
   return group;
 }

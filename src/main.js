@@ -1,6 +1,6 @@
-// Mars Mission Control — tappa 2: rover physics on real, navigable Jezero terrain.
-// HiRISE play area and surroundings (?dtm=0 or missing data -> procedural), Martian sky, rocks, NASA rover,
-// cinematic post, free camera. Shots: ?shot=hero | dusk | day | orbit.
+// Mars Mission Control — tappa 3: plan a sol, send it, watch it run, read the report.
+// This file loads the world and draws it; the game is in src/game/ and src/sim/, the interface in src/ui/.
+// Shots: ?shot=hero | dusk | day | orbit.
 import * as THREE from 'three/webgpu';
 import { SHOTS, HERO_SPOT, HERO_ROCKS, findCrest } from './shots.js';
 import { createProceduralField, loadHeightfield } from './scene/heightfield.js';
@@ -14,8 +14,14 @@ import { createTracks } from './scene/tracks.js';
 import { createWheelDust } from './scene/wheelDust.js';
 import { loadRover, updateRover } from './rover/loadRover.js';
 import { RoverSim, initPhysics } from './sim/roverSim.js';
-import { TestDrive } from './sim/testDrive.js';
-import { createDriveReadout } from './ui/driveReadout.js';
+import { SimClock } from './sim/clock.js';
+import { Knowledge } from './sim/knowledge.js';
+import { createForecaster } from './sim/forecast.js';
+import { Mission, pickGoal } from './game/mission.js';
+import { Session } from './game/session.js';
+import { createPlanOverlay } from './scene/planOverlay.js';
+import { pickGround } from './core/pickGround.js';
+import { mountInterface } from './ui/App.jsx';
 import { createPipeline } from './post/pipeline.js';
 import { ExplorerCamera } from './camera/explorer.js';
 import { createAdaptiveResolution } from './core/adaptiveResolution.js';
@@ -115,24 +121,37 @@ const target = turn(vec(params.get('look'), shot.target)).add(rover.position);
 const position = turn(vec(params.get('cam'), shot.cam)).add(rover.position);
 position.y = Math.max(position.y, field.heightAt(position.x, position.z) + 0.6);
 const explorer = new ExplorerCamera(camera, renderer.domElement, field, { position, target });
+if (!fixedSize) { // the briefing covers the left of the screen: frame the rover on the right
+  const { yaw: side, dist } = explorer.home, by = -0.17 * dist * camera.aspect * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2;
+  explorer.home.x += Math.cos(side) * by;
+  explorer.home.z -= Math.sin(side) * by;
+  explorer.set(explorer.home);
+}
 
-// Test drive: arrow keys. Touching them brings up the indicator and the chase camera; C toggles the camera.
-const drive = new TestDrive(sim), readout = createDriveReadout();
-const chaseTarget = () => { const { position, heading } = sim.state; return { x: position.x, z: position.z, heading }; };
-const toggleChase = (on = !explorer.chase) => explorer.follow(on ? chaseTarget : null);
-drive.onStart = () => { readout.el.hidden = false; explorer.moved = true; toggleChase(true); };
-window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && drive.active && !e.ctrlKey && !e.metaKey) toggleChase(); });
+// The game: what is known of the ground, the forecast, the mission and the sol cycle.
+const knowledge = new Knowledge(field.size), clock = new SimClock();
+const forecaster = createForecaster({ field, rocks, knowledge, geometry: sim.geo });
+const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, goal: pickGoal(field, rocks, crest) });
+const session = new Session({ mission, sim, clock, explorer, field });
+const overlay = createPlanOverlay({ field, rover, mission, camera, dom: renderer.domElement });
+scene.add(overlay.group);
+explorer.onClick = (x, y) => {
+  if (session.free.active || mission.phase !== 'plan') return;
+  const at = pickGround(camera, renderer.domElement, field, x, y);
+  if (at) mission.pick(at.x, at.z);
+};
 const tracks = createTracks({ field, ground, textures, sunDir, wheels: sim.wheels, width: sim.geo.width });
 const dust = createWheelDust(field);
 scene.add(tracks, dust);
-drive.onStep = tracks.userData.lay;
+session.onStep = tracks.userData.lay;
+session.tracks = tracks.userData;
 function advance(dt) {
-  drive.update(dt);
+  session.update(dt);
   tracks.userData.update();
-  dust.userData.update(sim, dt, drive.timeScale);
+  dust.userData.update(sim, dt, clock.scale);
   updateRover(rover, sim);
-  if (drive.active) readout.update(sim.state, drive.timeScale);
   explorer.update(dt);
+  overlay.update(dt, session.overlay);
 }
 
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
@@ -188,7 +207,7 @@ async function saveShot(name) {
 
 if (import.meta.env.DEV) {
   window.__capture = saveShot;
-  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, drive, advance, tracks, dust };
+  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, clock, forecaster, knowledge };
 }
 if (perf) {
   window.__bench = (n) => benchmark(renderer, drawFrame, n);
@@ -215,16 +234,5 @@ renderer.setAnimationLoop((time) => {
 if (saveName) saveShot(saveName);
 
 document.getElementById('credit-terrain')?.toggleAttribute('hidden', field.source !== 'hirise');
-const label = document.getElementById('label');
-if (label) label.textContent = `Jezero · ${field.source === 'hirise' ? 'HiRISE DTM' : 'terreno provvisorio'} · ${shotName}`;
-
-// Controls hint: shown at start, fades a few seconds after the user takes the camera.
-const help = document.getElementById('help');
-if (help && !fixedSize) {
-  help.hidden = false;
-  const timer = setInterval(() => {
-    if (!explorer.moved) return;
-    clearInterval(timer);
-    setTimeout(() => help.classList.add('seen'), 6000);
-  }, 500);
-}
+document.getElementById('label')?.remove();
+if (!fixedSize) mountInterface(mission, session);

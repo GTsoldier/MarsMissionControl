@@ -1,11 +1,14 @@
-// Exploration camera: orbits a focus point on the ground. Drag = orbit, right drag = pan, wheel = zoom,
-// WASD = move, Q/E = turn, Shift = faster, H = back to the opening shot. Everything eases toward a goal state.
+// Exploration camera: orbits a focus point on the ground. Left drag = pan, right drag = orbit, wheel = zoom,
+// WASD = move, Q/E = turn, Shift = faster. A left click without dragging is reported through onClick. Everything eases
+// toward a goal state.
 import * as THREE from 'three/webgpu';
 
 const CLEARANCE = 0.5; // metres kept between camera and ground
 const MAX_ALTITUDE = 300;
 const MIN_DIST = 2.5, MAX_DIST = 520;
 const MIN_PITCH = -0.45, MAX_PITCH = 1.5; // radians above the focus point's horizon
+
+const CLICK = 5; // pixels a pointer may move and still be a click
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TAU = Math.PI * 2;
@@ -22,6 +25,9 @@ export class ExplorerCamera {
     this.keys = new Set();
     this.pointers = new Map();
     this.moved = false; // true once the user has taken control
+    this.walk = true; // false: WASD belong to the rover
+    this.onClick = null; // (clientX, clientY)
+    this.onTake = null; // the user has just touched the camera
     this.bind();
     this.apply();
   }
@@ -50,7 +56,7 @@ export class ExplorerCamera {
 
   /**
    * Chase: read() gives { x, z, heading } of a moving target; the camera moves along and swings behind it, while drag
-   * and zoom keep working. WASD or H end it. null stops.
+   * and zoom keep working. WASD ends it. null stops.
    */
   follow(read) {
     this.chase = read ? { read, last: read() } : null;
@@ -59,6 +65,9 @@ export class ExplorerCamera {
       this.flyTo({ x: t.x, z: t.z, lift: 0.9, yaw: t.heading + Math.PI + 0.35, pitch: 0.3, dist: 6.5 }, 1.6);
     }
   }
+
+  /** Chase from wherever the camera is, without flying behind the target. */
+  followFromHere(read) { this.chase = { read, last: read() }; }
 
   trackTarget() {
     const t = this.chase.read(), { last } = this.chase;
@@ -83,14 +92,18 @@ export class ExplorerCamera {
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     dom.addEventListener('pointerdown', (e) => {
       dom.setPointerCapture(e.pointerId);
-      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.button === 1 });
-      this.take();
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 0, left: e.button === 0, travel: 0 });
     });
     dom.addEventListener('pointermove', (e) => {
       const p = this.pointers.get(e.pointerId);
       if (!p) return;
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
+      if (p.travel <= CLICK) {
+        p.travel += Math.abs(dx) + Math.abs(dy);
+        if (p.travel <= CLICK) return;
+        this.take();
+      }
       if (p.pan) {
         const k = (this.goal.dist * 1.2) / dom.clientHeight;
         this.shift(-dx * k, (dy * k) / Math.max(Math.sin(Math.abs(this.goal.pitch)), 0.35));
@@ -99,9 +112,12 @@ export class ExplorerCamera {
         this.goal.pitch = clamp(this.goal.pitch + dy * 0.0035, MIN_PITCH, MAX_PITCH);
       }
     });
-    const up = (e) => this.pointers.delete(e.pointerId);
-    dom.addEventListener('pointerup', up);
-    dom.addEventListener('pointercancel', up);
+    dom.addEventListener('pointerup', (e) => {
+      const p = this.pointers.get(e.pointerId);
+      this.pointers.delete(e.pointerId);
+      if (p?.left && p.travel <= CLICK) this.onClick?.(e.clientX, e.clientY);
+    });
+    dom.addEventListener('pointercancel', (e) => this.pointers.delete(e.pointerId));
     dom.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.take();
@@ -110,8 +126,8 @@ export class ExplorerCamera {
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-      if (e.code === 'KeyH') { this.goHome(); return; }
       if (!/^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code)) return;
+      if (!this.walk && /^Key[WASD]$/.test(e.code)) return;
       this.keys.add(e.code);
       if (!e.code.startsWith('Shift')) this.take();
     });
@@ -122,6 +138,7 @@ export class ExplorerCamera {
   /** The user interrupts a flight: continue from where the camera is. */
   take() {
     this.moved = true;
+    this.onTake?.();
     if (this.flight) { this.flight = null; this.goal = { ...this.now }; }
   }
 

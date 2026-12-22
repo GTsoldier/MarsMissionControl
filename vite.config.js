@@ -24,4 +24,4 @@ function shotWriter() {
   };
 }
 
-export default defineConfig({ plugins: [shotWriter()] });
+export default defineConfig({ plugins: [shotWriter()], esbuild: { jsx: 'automatic' } });

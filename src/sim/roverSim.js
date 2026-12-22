@@ -8,7 +8,7 @@
 // the wheels) gives the real load sharing and a chassis that averages the terrain.
 //
 // Frames: rover local +Z forward, +X left, +Y up, origin on the ground under the chassis. No rendering code here:
-// the planner's ghost rover (tappa 3) runs this same class.
+// the planner's forecast (forecast.js) is a lighter model with the same soil and geometry.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { LocalGround } from './localGround.js';
 import { soilAt, updateSinkage, SINK_DRAG } from './soil.js';

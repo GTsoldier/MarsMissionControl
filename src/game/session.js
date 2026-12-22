@@ -1,0 +1,126 @@
+// Connects the mission to the world: which camera each phase uses, the keys, free driving, and time passing.
+//   G  free driving; there, WASD switch between rover and camera      Esc  back to the mission
+//   C  film camera / chase     + -  time     R  rover upright (free driving)     H  see rover and destination
+import { FreeDrive } from '../sim/freeDrive.js';
+import { Director } from '../camera/director.js';
+
+const FREE_SCALE = 30, RUN_SCALE = 60;
+
+export class Session {
+  constructor({ mission, sim, clock, explorer, field }) {
+    Object.assign(this, { mission, sim, clock, explorer });
+    this.free = new FreeDrive(sim);
+    this.director = new Director(explorer, field, sim);
+    this.onStep = null; // after every physics step
+    this.tracks = null; // { mark, rewind, clear } of the wheel tracks
+    this.phase = mission.phase;
+    this.pulse = 0;
+    clock.scale = FREE_SCALE;
+    this.rover = () => { const { position, heading } = sim.state; return { x: position.x, z: position.z, heading }; };
+    explorer.onTake = () => {
+      if (!this.director.on) return;
+      this.director.stop();
+      explorer.followFromHere(this.rover);
+      mission.emit();
+    };
+    mission.subscribe(() => { if (mission.phase !== this.phase) this.enter(mission.phase); });
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      this.key(e);
+    });
+  }
+
+  key(e) {
+    const { mission, free } = this;
+    if (e.code === 'KeyG') { if (free.active) this.steer(!free.steering); else this.startFree(); }
+    else if (e.code === 'Escape') { if (free.active) this.endFree(); else if (mission.moving) mission.startMoving(); }
+    else if (e.code === 'KeyC') this.toggleCamera();
+    else if (e.code === 'KeyR' && free.active) free.recover();
+    else if (e.code === 'KeyH') this.overview();
+    else if (e.key === '+' || e.key === '=') this.changeTime(1);
+    else if (e.key === '-') this.changeTime(-1);
+    else if ((e.code === 'Delete' || e.code === 'Backspace') && mission.selected && !free.active) mission.remove(mission.selected);
+  }
+
+  changeTime(dir) { this.clock.change(dir); this.mission.emit(); }
+
+  // ---- free driving
+  get canDrive() { return ['briefing', 'plan', 'report'].includes(this.mission.phase) && !this.mission.report?.lost; }
+
+  startFree() {
+    if (!this.canDrive) return;
+    this.saved = this.rover(); // the mission's rover goes back here at the end
+    this.tracks?.mark();
+    this.free.set(true);
+    this.clock.scale = FREE_SCALE;
+    this.steer(true);
+  }
+
+  /** Who gets WASD: the rover (true) or the camera (false). */
+  steer(on) {
+    this.free.set(true, on);
+    this.explorer.walk = !on;
+    this.explorer.keys.clear();
+    if (on) this.explorer.follow(this.rover);
+    this.mission.emit();
+  }
+
+  endFree() {
+    this.free.set(false);
+    this.explorer.walk = true;
+    this.tracks?.rewind();
+    this.sim.place(this.saved.x, this.saved.z, this.saved.heading);
+    this.mission.replan();
+    this.enter(this.mission.phase);
+    this.mission.emit();
+  }
+
+  // ---- cameras
+  enter(phase) {
+    this.phase = phase;
+    const { explorer, director } = this;
+    if (phase === 'run') { this.clock.scale = RUN_SCALE; explorer.follow(null); director.start(); return; }
+    director.stop();
+    explorer.follow(null);
+    if (phase === 'briefing') { this.tracks?.clear(); explorer.flyTo(explorer.home); }
+    else if (phase === 'plan' || phase === 'report') this.overview();
+  }
+
+  /** Planning: rover and destination in one view, from behind the rover. Report: the drive just done, beside the card. */
+  overview() {
+    if (this.director.on || this.free.active) return;
+    const { goal, phase, report, before } = this.mission, r = this.rover(), done = phase === 'report' && !report.missed;
+    const from = done ? before : r, to = done ? r : goal;
+    const dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz) + 0.4;
+    const along = done ? 0.55 : 0.24, dist = done ? Math.max(24, 16 + d * 1.5) : Math.max(34, 22 + d * 1.35);
+    const aside = done ? -0.17 * dist : 0; // the card covers the left
+    this.explorer.flyTo({
+      x: from.x + dx * along + Math.cos(yaw) * aside, z: from.z + dz * along - Math.sin(yaw) * aside, lift: 0, yaw, pitch: 0.6, dist,
+    }, 2);
+  }
+
+  toggleCamera() {
+    const { explorer, director, mission, free } = this;
+    if (mission.phase === 'run') {
+      if (director.on) { director.stop(); explorer.follow(this.rover); } else { explorer.follow(null); director.start(); }
+    } else if (free.active) explorer.follow(explorer.chase ? null : this.rover);
+    mission.emit();
+  }
+
+  /** The plan is drawn on the ground, except over the film shots. */
+  get overlay() { return !this.free.active && !this.director.on && this.mission.phase !== 'briefing'; }
+
+  update(dt) {
+    const { free, mission, clock, sim } = this;
+    dt = Math.min(dt, 0.25);
+    if (free.active) {
+      free.apply();
+      clock.run(dt, () => { sim.step(); this.onStep?.(sim); });
+      if ((this.pulse += dt) > 0.12) { this.pulse = 0; mission.emit(); }
+    } else {
+      if (mission.phase === 'run') clock.run(dt, () => { const on = mission.step(); this.onStep?.(sim); return on; });
+      mission.tick(dt);
+    }
+    this.director.update(dt);
+  }
+}

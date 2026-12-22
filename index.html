@@ -7,18 +7,14 @@
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       canvas { display: block; }
-      #label, #credits { position: fixed; bottom: 14px; color: #f3d6b8; font: 12px/1.4 system-ui, sans-serif; }
-      #label { left: 16px; opacity: .7; }
-      #help { position: fixed; top: 14px; left: 16px; color: #f3d6b8; font: 12px/1.6 system-ui, sans-serif; opacity: .75; pointer-events: none; transition: opacity 1.2s; }
-      #help.seen { opacity: 0; }
-      #help b { font-weight: 600; }
-      #credits { right: 16px; text-align: right; font-size: 11px; opacity: .55; pointer-events: none; }
+      #label, #credits { position: fixed; left: 0; right: 0; text-align: center; color: #f3d6b8; font: 11px/1.4 system-ui, sans-serif; pointer-events: none; }
+      #label { top: 48%; font-size: 14px; }
+      #credits { bottom: 8px; opacity: .7; text-shadow: 0 1px 2px #000; }
     </style>
   </head>
   <body>
-    <div id="label">Jezero · caricamento…</div>
-    <div id="help" hidden><b>Trascina</b> orbita · <b>Tasto destro</b> sposta · <b>Rotella</b> zoom · <b>WASD</b> muovi · <b>Maiusc</b> veloce · <b>Q E</b> ruota · <b>H</b> torna al punto di partenza · <b>Frecce</b> guida il rover</div>
-    <div id="credits">Modello 3D del rover: NASA/JPL-Caltech<span id="credit-terrain"><br />Terreno: HiRISE, NASA/JPL/University of Arizona</span></div>
+    <div id="label">Jezero · carico il terreno…</div>
+    <div id="credits">Modello 3D del rover: NASA/JPL-Caltech<span id="credit-terrain"> · Terreno: HiRISE, NASA/JPL/University of Arizona</span></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

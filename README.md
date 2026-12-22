@@ -21,14 +21,15 @@ Dentro la striscia HiRISE (circa 8x21 km) il rilievo è reale; il bordo del crat
 Tappa 2 (rover con fisica): sei ruote con sospensione rocker-bogie, slittamento e insabbiamento sulla sabbia scura,
 ribaltamento oltre circa 30°, solchi e polvere.
 
-Guida di prova: frecce per guidare (sinistra/destra da sole: rotazione sul posto), `+` e `-` per il tempo (da ×1 a ×60),
-C per la camera che insegue, R per rimettere in piedi il rover.
+Tappa 3 (un sol completo): clicchi sul terreno per preparare il piano, un rover trasparente mostra cosa dovrebbe succedere,
+invii i comandi prima che la finestra radio si chiuda, il rover li esegue da solo e il rapporto confronta previsto e reale.
 
-Camera: trascina per orbitare, tasto destro per spostare, rotella per lo zoom, WASD per muoverti, Q/E per ruotare,
-Maiusc per andare veloce, H per tornare al punto di partenza.
+Comandi: clic segna un punto, trascina sposta la vista, tasto destro ruota, rotella zoom, WASD muovi, Maiusc più veloce, Q/E ruota,
+H vista d'insieme, `+` e `-` tempo, C riprese automatiche o inseguimento.
+Guida libera: G per entrare e guidare con WASD, G di nuovo per passare alla telecamera, R raddrizza il rover, Esc torna alla missione.
 
 Inquadrature: `?shot=hero`, `?shot=dusk`, `?shot=day`, `?shot=orbit`. Terreno procedurale: `?dtm=0`.
-Screenshot: `docs/screenshots/tappa1-*.jpg`, `tappa2-*.jpg`.
+Screenshot: `docs/screenshots/tappa1-*.jpg`, `tappa2-*.jpg`, `tappa3-*.jpg`.
 
 Il piano completo è nel documento "Mars Mission Control — piano v1".
 
