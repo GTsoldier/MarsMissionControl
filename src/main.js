@@ -1,4 +1,4 @@
-// Mars Mission Control — tappa 1: real, navigable Jezero terrain.
+// Mars Mission Control — tappa 2: rover physics on real, navigable Jezero terrain.
 // HiRISE play area and surroundings (?dtm=0 or missing data -> procedural), Martian sky, rocks, NASA rover,
 // cinematic post, free camera. Shots: ?shot=hero | dusk | day | orbit.
 import * as THREE from 'three/webgpu';
@@ -10,8 +10,12 @@ import { createTerrain } from './scene/terrain.js';
 import { createMarsSky, sunVector } from './scene/sky.js';
 import { createLighting } from './scene/lighting.js';
 import { createRocks } from './scene/rocks.js';
-import { placeRoverOnTerrain } from './rover/rover.js';
-import { loadRover } from './rover/loadRover.js';
+import { createTracks } from './scene/tracks.js';
+import { createWheelDust } from './scene/wheelDust.js';
+import { loadRover, updateRover } from './rover/loadRover.js';
+import { RoverSim, initPhysics } from './sim/roverSim.js';
+import { TestDrive } from './sim/testDrive.js';
+import { createDriveReadout } from './ui/driveReadout.js';
 import { createPipeline } from './post/pipeline.js';
 import { ExplorerCamera } from './camera/explorer.js';
 import { createAdaptiveResolution } from './core/adaptiveResolution.js';
@@ -97,8 +101,13 @@ const rover = await loadRover({
   headYaw: Number(params.get('headYaw') ?? 0),
 });
 console.info('rover', rover.userData.source);
-placeRoverOnTerrain(rover, field, crest.x, crest.z, 0.95 + yaw);
 scene.add(rover);
+
+// Physics: the rover starts settled on the crest.
+await initPhysics();
+const sim = new RoverSim(field, rocks, rover.userData.rig?.geometry);
+sim.place(crest.x, crest.z, 0.95 + yaw);
+updateRover(rover, sim);
 
 // Opening camera, relative to the rover. Debug override: ?cam=x,y,z&look=x,y,z (metres).
 const vec = (s, d) => new THREE.Vector3(...(s ? s.split(',').map(Number) : d));
@@ -106,6 +115,25 @@ const target = turn(vec(params.get('look'), shot.target)).add(rover.position);
 const position = turn(vec(params.get('cam'), shot.cam)).add(rover.position);
 position.y = Math.max(position.y, field.heightAt(position.x, position.z) + 0.6);
 const explorer = new ExplorerCamera(camera, renderer.domElement, field, { position, target });
+
+// Test drive: arrow keys. Touching them brings up the indicator and the chase camera; C toggles the camera.
+const drive = new TestDrive(sim), readout = createDriveReadout();
+const chaseTarget = () => { const { position, heading } = sim.state; return { x: position.x, z: position.z, heading }; };
+const toggleChase = (on = !explorer.chase) => explorer.follow(on ? chaseTarget : null);
+drive.onStart = () => { readout.el.hidden = false; explorer.moved = true; toggleChase(true); };
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && drive.active && !e.ctrlKey && !e.metaKey) toggleChase(); });
+const tracks = createTracks({ field, ground, textures, sunDir, wheels: sim.wheels, width: sim.geo.width });
+const dust = createWheelDust(field);
+scene.add(tracks, dust);
+drive.onStep = tracks.userData.lay;
+function advance(dt) {
+  drive.update(dt);
+  tracks.userData.update();
+  dust.userData.update(sim, dt, drive.timeScale);
+  updateRover(rover, sim);
+  if (drive.active) readout.update(sim.state, drive.timeScale);
+  explorer.update(dt);
+}
 
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
 const { pipeline } = createPipeline(renderer, scene, camera, params.has('ao') ? { aoStrength: Number(params.get('ao')) } : {});
@@ -160,7 +188,7 @@ async function saveShot(name) {
 
 if (import.meta.env.DEV) {
   window.__capture = saveShot;
-  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting };
+  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, drive, advance, tracks, dust };
 }
 if (perf) {
   window.__bench = (n) => benchmark(renderer, drawFrame, n);
@@ -175,7 +203,7 @@ const perfTick = perf ? createPerfProbe(renderer) : null;
 const adaptive = fixedSize || perf || params.get('adaptive') === '0' ? null : createAdaptiveResolution(renderer);
 let frames = 0, lastTime = 0;
 renderer.setAnimationLoop((time) => {
-  explorer.update((time - lastTime) / 1000);
+  advance((time - lastTime) / 1000);
   lastTime = time;
   adaptive?.tick(time);
   renderFrame();

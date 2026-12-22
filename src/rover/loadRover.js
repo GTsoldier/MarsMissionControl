@@ -3,21 +3,25 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
   color, mix, normalWorld, smoothstep, positionWorld, mx_noise_float, texture, uv, float, clamp,
-  materialRoughness, materialMetalness,
+  materialRoughness, materialMetalness, uniform, vec4, positionGeometry,
 } from 'three/tsl';
 import { createRover } from './rover.js';
+import { createRig } from './rig.js';
 
 // Real Perseverance length is about 3 m; the NASA model's units and axes are normalised to that.
 const ROVER_LENGTH = 3.0;
+
+// World -> rover, so the dust pattern stays on the rover while it drives. Refreshed by updateRover().
+const toRover = uniform(new THREE.Matrix4());
 
 /**
  * Convert any glTF material to a node material that keeps its maps and adds Martian dust,
  * so the clean NASA model sits in the scene instead of floating on it.
  * Dust is matte: where it lies, metalness drops and roughness rises. Bare metal is also roughened,
  * since the rover's aluminium is bead-blasted and sand-scoured (mirror-like metal reads as black in a dim sky).
- * baseDust: dust everywhere (wheels get much more, from driving).
+ * baseDust: dust everywhere (wheels get much more, from driving). moving: skinned parts, whose dust turns with them.
  */
-function dustify(src, { baseDust = 0.1, tint = null } = {}) {
+function dustify(src, { baseDust = 0.1, tint = null, moving = false } = {}) {
   const mat = new THREE.MeshStandardNodeMaterial({
     roughness: src.roughness ?? 0.6,
     metalness: src.metalness ?? 0,
@@ -37,7 +41,7 @@ function dustify(src, { baseDust = 0.1, tint = null } = {}) {
   if (src.emissive) mat.emissive.copy(src.emissive);
   const base = src.map ? texture(src.map, uv()).rgb.mul(mat.color) : color(mat.color);
   const top = smoothstep(0.3, 0.95, normalWorld.y);
-  const speckle = mx_noise_float(positionWorld.mul(20.0)).mul(0.5).add(0.5);
+  const speckle = mx_noise_float((moving ? positionGeometry : toRover.mul(vec4(positionWorld, 1)).xyz).mul(20.0)).mul(0.5).add(0.5);
   const dust = clamp(top.mul(0.35).add(speckle.mul(0.08)).add(baseDust), 0, 0.85);
   mat.colorNode = mix(base, color(0xb27350), dust);
   if (!src.transparent) {
@@ -112,6 +116,9 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   const center = box.getCenter(new THREE.Vector3());
   model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
 
+  // Moving suspension and wheels. Not available with a corrected forward axis (?roverRot), a debug option.
+  const rig = rotationY === 0 ? createRig(model) : null;
+
   // The six wheels are one subtree: bare aluminium with titanium spokes, heavily dusted from driving.
   // The model's dark anodised tread reads as black rubber under a dim sky, so it is lightened there.
   const wheelRoot = model.getObjectByName('Wheels_objs');
@@ -128,7 +135,7 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
         const key = wheel ? `wheel:${m.uuid}` : m.uuid;
         if (!cache.has(key)) {
           cache.set(key, wheel
-            ? dustify(m, { baseDust: 0.32, tint: m.name.startsWith('aluminum_black') ? 0x8f8a84 : null })
+            ? dustify(m, { baseDust: 0.32, tint: m.name.startsWith('aluminum_black') ? 0x8f8a84 : null, moving: !!rig })
             : dustify(m));
         }
         return cache.get(key);
@@ -141,13 +148,18 @@ export async function loadRover({ url = '/models/Perseverance.glb', rotationY = 
   rover.name = 'rover';
   rover.add(model);
   rover.userData.source = 'nasa';
-  // Wheel contact geometry for terrain placement (all six wheels are one mesh in the NASA model).
-  const wheels = model.getObjectByName('Wheels_objs');
-  if (wheels) {
-    const wb = new THREE.Box3().setFromObject(wheels);
-    const r = (wb.max.y - wb.min.y) / 2;
-    rover.userData.wheelBase = { track: wb.max.x - wb.min.x - r, front: wb.max.z - r, rear: wb.min.z + r };
-  }
+  rover.userData.rig = rig;
   rover.userData.meshCount = cache.size;
   return rover;
+}
+
+/** Move the rendered rover to where the simulation has it. */
+export function updateRover(rover, sim) {
+  const { rig, wheels } = rover.userData;
+  rover.position.copy(sim.body.translation());
+  rover.quaternion.copy(sim.body.rotation());
+  rover.updateMatrix();
+  toRover.value.copy(rover.matrix).invert();
+  if (rig) rig.pose(sim);
+  else wheels?.forEach((w, i) => { w.rotation.x = sim.wheels[i].spin; }); // procedural stand-in
 }

@@ -17,7 +17,9 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   pipeline.outputColorTransform = false;
 
   const scenePass = pass(scene, camera);
-  scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
+  // Normals are blended, so that see-through things (wheel dust) can leave them untouched with a zero alpha.
+  scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) })
+    .setBlendMode('normal', new THREE.BlendMode(THREE.NormalBlending)));
 
   const sceneColor = scenePass.getTextureNode('output');
   const sceneDepth = scenePass.getTextureNode('depth');

@@ -233,6 +233,13 @@ export function createRocks(field, { exclude = [], placed = [], seed = 7 } = {})
     }
   };
   group.userData.count = () => batches.flat().reduce((n, b) => n + b.count, 0);
+  /** Points of a rock's shape for a convex collider: metres, before its rotation and position. */
+  group.userData.hull = (r) => {
+    const src = batches[r.variant][2].geo.attributes.position.array;
+    const out = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i++) out[i] = src[i] * r.size;
+    return out;
+  };
   /** Rocks bigger than minSize within r metres of (x, z): for physics and hazard maps. */
   group.userData.near = (x, z, r, minSize = 0.13) => {
     const out = fixed.filter((k) => k.size >= minSize && Math.hypot(k.x - x, k.z - z) < r);

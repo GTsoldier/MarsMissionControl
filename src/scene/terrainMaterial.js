@@ -5,7 +5,8 @@ import {
 } from 'three/tsl';
 import { DETAIL_TILE, MICRO_TILE } from './detail.js';
 
-export function createTerrainMaterial(field, ground, tex) {
+/** extraSlope (vec2 dh/dx, dh/dz) and shade (albedo factor): relief laid over the ground, used by the wheel tracks. */
+export function createTerrainMaterial(field, ground, tex, { extraSlope = null, shade = null } = {}) {
   // Physical material only to turn specular down: regolith is almost purely diffuse.
   const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 1, metalness: 0, specularIntensity: 0.18 });
 
@@ -40,9 +41,10 @@ export function createTerrainMaterial(field, ground, tex) {
   const pebbly = mix(float(1), float(0.25), sand).toVar();
 
   mat.normalNode = Fn(() => {
-    const g = slope
+    let g = slope
       .add(detailSlope.rg.mul(sand.mul(-0.6).add(1)).add(detailSlope.ba.mul(sand)).mul(near).mul(w))
       .add(microSlope.mul(pebbly));
+    if (extraSlope) g = g.add(extraSlope);
     return transformNormalToView(normalize(vec3(g.x.negate(), 1, g.y.negate())));
   })();
 
@@ -77,6 +79,7 @@ export function createTerrainMaterial(field, ground, tex) {
     const stone = mix(color(0x5b4a40), color(0x927c6a), smoothstep(0.3, 1.0, pebble));
     c.assign(mix(c, stone, smoothstep(0.05, 0.2, pebble).mul(close).mul(pebbly).mul(0.3)));
     c.mulAssign(grain.mul(0.16).mul(close).add(1));
+    if (shade) c.mulAssign(shade);
     return max(c, vec3(0.01));
   })();
   return mat;

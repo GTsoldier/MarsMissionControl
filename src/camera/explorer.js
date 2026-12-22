@@ -46,7 +46,28 @@ export class ExplorerCamera {
     this.goal = { ...to };
   }
 
-  goHome() { this.flyTo(this.home); }
+  goHome() { this.follow(null); this.flyTo(this.home); }
+
+  /**
+   * Chase: read() gives { x, z, heading } of a moving target; the camera moves along and swings behind it, while drag
+   * and zoom keep working. WASD or H end it. null stops.
+   */
+  follow(read) {
+    this.chase = read ? { read, last: read() } : null;
+    if (read) {
+      const t = this.chase.last;
+      this.flyTo({ x: t.x, z: t.z, lift: 0.9, yaw: t.heading + Math.PI + 0.35, pitch: 0.3, dist: 6.5 }, 1.6);
+    }
+  }
+
+  trackTarget() {
+    const t = this.chase.read(), { last } = this.chase;
+    const turn = Math.atan2(Math.sin(t.heading - last.heading), Math.cos(t.heading - last.heading));
+    const states = this.flight ? [this.flight.to] : [this.goal, this.now];
+    for (const s of states) { s.x += t.x - last.x; s.z += t.z - last.z; }
+    (this.flight ? this.flight.to : this.goal).yaw += turn;
+    this.chase.last = t;
+  }
 
   /** Jump without easing (benchmarks, debug). */
   set(state) {
@@ -114,6 +135,7 @@ export class ExplorerCamera {
   update(dt) {
     dt = Math.min(dt, 0.1);
     const { now, goal, keys } = this;
+    if (this.chase) this.trackTarget();
     if (this.flight) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / f.duration);
@@ -121,12 +143,13 @@ export class ExplorerCamera {
       for (const key of ['x', 'z', 'lift', 'yaw', 'pitch']) now[key] = f.from[key] + (f.to[key] - f.from[key]) * k;
       now.dist = f.from.dist * (f.to.dist / f.from.dist) ** k;
       now.lift += Math.sin(Math.PI * k) * f.arc;
-      if (f.t >= 1) { this.flight = null; Object.assign(now, f.to); }
+      if (f.t >= 1) { this.flight = null; Object.assign(now, f.to); Object.assign(goal, f.to); }
     } else {
       const on = (code) => (keys.has(code) ? 1 : 0);
       const speed = Math.max(goal.dist * 0.65, 3) * (on('ShiftLeft') || on('ShiftRight') ? 3 : 1) * dt;
       const right = on('KeyD') - on('KeyA'), forward = on('KeyW') - on('KeyS');
       if (right || forward) {
+        this.chase = null;
         const n = 1 / Math.hypot(right, forward);
         this.shift(right * speed * n, forward * speed * n);
       }
