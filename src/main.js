@@ -33,6 +33,7 @@ import { createPlanOverlay } from './scene/planOverlay.js';
 import { loading, loaded } from './core/loading.js';
 import { pickGround } from './core/pickGround.js';
 import { mountInterface } from './ui/App.jsx';
+import { Sound } from './audio/sound.js';
 import { createPipeline } from './post/pipeline.js';
 import { ExplorerCamera } from './camera/explorer.js';
 import { createFramePacer } from './core/framePacer.js';
@@ -177,6 +178,8 @@ const drillMark = createDrillMark();
 scene.add(tracks, dust, drillMark);
 session.onStep = tracks.userData.lay;
 session.tracks = tracks.userData;
+const sound = new Sound({ mission, session, sim, camera, clock, arm: rover.userData.arm });
+session.sound = sound;
 let sunHour = null, elevation = shot.sun[0], exposure = shot.exposure;
 let wall = null, front = null, windTime = 0; // the storm of mission 3, made when it is first needed
 function moveStorm(dt) {
@@ -234,6 +237,7 @@ function advance(dt) {
   moveStorm(dt);
   moveSun(mission.hour);
   cameras.tick();
+  sound.update(dt);
 }
 
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
@@ -306,7 +310,7 @@ async function saveShot(name) {
 
 if (import.meta.env.DEV) {
   window.__capture = saveShot;
-  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, clock, forecaster, knowledge, cameras, hazards, route, world, get pacer() { return pacer; }, get moving() { return moving; } };
+  window.__mmc = { explorer, camera, terrain, rocks, field, renderer, drawFrame, rover, lighting, sim, advance, tracks, dust, mission, session, sound, clock, forecaster, knowledge, cameras, hazards, route, world, get pacer() { return pacer; }, get moving() { return moving; } };
 }
 if (perf) {
   // Measured as if something were moving (shadows redrawn); __bench(n, true) as the still scene it is.

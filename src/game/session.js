@@ -1,6 +1,6 @@
 // Connects the mission to the world: which camera each phase uses, the keys, free driving, and time passing.
 //   G  free driving; there, WASD switch between rover and camera      Esc  back to the mission
-//   M  hazard map
+//   M  hazard map     N  sound on and off
 //   C  film camera / chase     + -  time     R  rover upright (free driving)     H  see rover and destination
 import { FreeDrive } from '../sim/freeDrive.js';
 import { sunAt, DAY_END } from '../sim/sol.js';
@@ -30,7 +30,7 @@ export class Session {
     };
     mission.subscribe(() => { if (mission.phase !== this.phase) this.enter(mission.phase); });
     window.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range') return;
       this.key(e);
     });
   }
@@ -43,6 +43,7 @@ export class Session {
     else if (e.code === 'KeyR' && free.active) free.recover();
     else if (e.code === 'KeyH') this.overview();
     else if (e.code === 'KeyM') this.toggleHazards();
+    else if (e.code === 'KeyN') this.sound?.toggle();
     else if (e.key === '+' || e.key === '=') this.changeTime(1);
     else if (e.key === '-') this.changeTime(-1);
     else if ((e.code === 'Delete' || e.code === 'Backspace') && mission.selected && !free.active) mission.remove(mission.selected);

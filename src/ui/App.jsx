@@ -7,6 +7,7 @@ import { level } from '../sim/systems.js';
 import { Battery } from './DayChart.jsx';
 import { Briefing, Execution, FreeDriving, Report, Resting, Signal } from './Cards.jsx';
 import { Ending, Menu } from './Menu.jsx';
+import { SoundControl } from './SoundControl.jsx';
 import { Viewer } from './Photos.jsx';
 import { countdown, meters, num } from './format.js';
 import './ui.css';
@@ -59,9 +60,10 @@ function Help({ mission, session }) {
 function App({ mission, session }) {
   useSyncExternalStore(mission.subscribe, mission.snapshot);
   const { phase } = mission, props = { mission, session };
-  if (session.free.active) return <><FreeDriving session={session} /><div className="foot"><Help {...props} /></div></>;
+  if (session.free.active) return <><SoundControl sound={session.sound} /><FreeDriving session={session} /><div className="foot"><Help {...props} /></div></>;
   return (
     <>
+      <SoundControl sound={session.sound} />
       {!['menu', 'briefing', 'night', 'idle', 'end'].includes(phase) && <TopBar {...props} />}
       {phase === 'menu' && <Menu mission={mission} />}
       {phase === 'end' && <Ending {...props} />}

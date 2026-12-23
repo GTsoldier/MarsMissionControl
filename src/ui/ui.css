@@ -46,6 +46,11 @@
 #ui .top nav { display: flex; gap: 14px; color: var(--soft); }
 #ui .top nav .on { color: var(--accent); font-weight: 600; }
 #ui .top nav .past { color: var(--text); }
+#ui .sound { position: absolute; top: 14px; left: 16px; z-index: 1; pointer-events: auto; }
+#ui .sound button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; background: var(--panel); }
+#ui .sound label { position: absolute; top: 34px; left: 0; padding-top: 4px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+#ui .sound:hover label, #ui .sound:focus-within label { opacity: 1; pointer-events: auto; }
+#ui .sound input { display: block; width: 122px; height: 34px; margin: 0; padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; accent-color: var(--accent); cursor: pointer; }
 #ui .stat { color: var(--soft); }
 #ui .stat b { font-family: var(--mono); color: var(--text); }
 #ui .stat b.warn { color: var(--warn); } #ui .stat b.bad { color: var(--bad); }
@@ -88,7 +93,7 @@
 #ui .timeline { padding: 9px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 #ui .modes { display: flex; align-items: center; gap: 12px; }
 #ui .modes > .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-#ui .track { display: flex; gap: 3px; min-height: 46px; background: #ffffff08; border-radius: 3px; overflow-x: auto; }
+#ui .track { display: flex; gap: 3px; min-height: 46px; background: #ffffff08; border-radius: 3px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
 #ui .empty { align-self: center; padding: 0 14px; color: var(--soft); }
 #ui .clip {
   flex: 1 1 0; min-width: 156px; max-width: 420px; display: grid; grid-template: auto auto / auto 1fr; column-gap: 8px; text-align: left; padding: 5px 10px;
@@ -173,4 +178,5 @@
 #labels > .goal { border-color: var(--warn); color: var(--warn); font-family: Inter, sans-serif; }
 #labels > .bad { border-color: var(--bad); color: var(--bad); }
 #labels > .on { background: var(--accent); color: #0b1a18; }
+@media (max-width: 1280px) { #ui .sound { top: 70px; } } /* the bar reaches the corner */
 @media (max-width: 900px) { #ui .hint, #ui .top nav { display: none; } }

@@ -27,7 +27,7 @@ export function HowTo({ onClose }) {
           <li><b>Invia</b> prima che la finestra radio si chiuda, poi guarda il rover eseguire.</li>
           <li><b>Tieni d’occhio la batteria:</b> sotto il {num(SAFE_LEVEL * 100)} % alle 17 il rover si blocca per un sol, cioè un giorno marziano.</li>
         </ol>
-        <p className="note">Clic segna un punto · trascina sposta la vista · tasto destro ruota · rotella zoom · WASD muovi · M mappa dei rischi</p>
+        <p className="note">Clic segna un punto · trascina sposta la vista · tasto destro ruota · rotella zoom · WASD muovi · M mappa dei rischi · N suoni</p>
         <div className="actions"><button className="primary" autoFocus onClick={onClose}>Ho capito</button></div>
       </div>
     </section>
