@@ -11,7 +11,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
  */
 export function listen({ mission, session, sim, camera, clock, arm }) {
   const { phase, sequencer: q, storm } = mission, at = sim.at;
-  const running = phase === 'run' && q && !q.done, wheels = sim.wheels, moving = (running || session.free.active) && !sim.parked && !sim.rolled;
+  const running = phase === 'run' && q && !q.done && !session.away, wheels = sim.wheels, moving = (running || session.free.active) && !sim.parked && !sim.rolled;
   way.set(at.x, at.y + 1, at.z).sub(camera.position);
   const distance = way.length();
   right.setFromMatrixColumn(camera.matrixWorld, 0);

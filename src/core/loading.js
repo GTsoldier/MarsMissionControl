@@ -10,7 +10,7 @@ export function loading(part, text) {
 /** The world is ready: fades out. */
 export function loaded() {
   if (!page) return;
-  loading(1, 'Collegato');
+  loading(1, 'Connected');
   page.classList.add('done');
   setTimeout(() => page.remove(), 1000);
 }

@@ -1,48 +1,48 @@
 # Mars Mission Control
 
-Sei il mission control di un rover nel cratere Jezero. Programmi i comandi, li invii, aspetti il ritardo e scopri se il rover ce l'ha fatta.
+You are mission control for a rover in Jezero Crater. You plan its commands, send them, wait out the delay, and find out whether the rover made it.
 
-Terreno reale da HiRISE (NASA/JPL/University of Arizona), fisica vera, energia nucleare (MMRTG) e batterie, ciclo del sol.
+Real terrain from HiRISE (NASA/JPL/University of Arizona), real physics, nuclear power (MMRTG) and batteries, and the cycle of the Martian day.
 
-## Avvio
+## Getting started
 
 ```bash
 npm install
 npm run dev
 ```
 
-Serve un browser con WebGPU (Chrome, Edge, Safari recenti); altrimenti si usa WebGL2 in automatico.
+You need a browser with WebGPU (a recent Chrome, Edge or Safari); otherwise WebGL2 is used automatically.
 
-## Stato
+## The game
 
-Tappa 1 (terreno navigabile): 2x2 km di Jezero a 1 m di risoluzione, camera libera, rocce, dintorni fino al bordo del cratere.
-Dentro la striscia HiRISE (circa 8x21 km) il rilievo è reale; fuori, il cratere con il suo bordo e i monti all'orizzonte vengono dal DEM CTX a 20 m dell'USGS. Solo oltre la copertura del DEM (più di 29 km a ovest, 46 km a sud) il terreno è inventato.
+- **Terrain.** 2x2 km of Jezero at 1 m resolution. Inside the HiRISE strip (about 8x21 km) the relief is measured; outside it, the crater, its rim and the
+  mountains on the horizon come from the 20 m CTX elevation model by the USGS. The ground is made up only beyond the coverage of that model
+  (more than 29 km to the west and 46 km to the south).
+- **Rover.** Six wheels on a rocker-bogie suspension, slipping and sinking in dark sand, rolling over beyond about 30° of side slope, leaving tracks and dust.
+- **A sol.** Click on the ground to prepare the plan; a see-through rover shows what should happen. Send the commands before the radio window closes: the rover
+  carries them out on its own, and the report compares the forecast with what really happened.
+- **Power.** Battery and nuclear generator, motors to heat in the morning, photos to send during the two orbiter passes. If the battery is
+  below 25% at 17:00, the rover enters safe mode and a sol is lost.
+- **Rover vision.** Navcam, Hazcam and Mastcam-Z panorama pictures are taken from where the rover really stands. Their depth makes the hazard map (M), which suggests a
+  safe route. Where the rover has taken no photos, rocks and soft sand stay unknown: tall rocks stop the rover, sharp ones wear down its wheels.
+- **Missions.** First sol, The ridge, Before the storm, and an endless Exploration.
 
-Tappa 2 (rover con fisica): sei ruote con sospensione rocker-bogie, slittamento e insabbiamento sulla sabbia scura,
-ribaltamento oltre circa 30°, solchi e polvere.
+Two ways to follow the rover, chosen in the menu. The missions, the rules and the simulation are the same:
 
-Tappa 3 (un sol completo): clicchi sul terreno per preparare il piano, un rover trasparente mostra cosa dovrebbe succedere,
-invii i comandi prima che la finestra radio si chiuda, il rover li esegue da solo e il rapporto confronta previsto e reale.
+- **Live view:** you watch the rover carry out the plan, and you can try driving it yourself.
+- **Real operations:** you only give orders. The rover works out of sight, and you learn how it went when its data reaches Earth.
 
-Tappa 4 (energia e ciclo del sol): batteria e generatore nucleare, motori da scaldare al mattino, sole che si muove e notte, foto da trasmettere
-nei due passaggi degli orbiter. Con la batteria sotto il 25 % alle 17 il rover va in safe mode e si perde un sol.
+## Controls
 
-Tappa 5 (visione del rover): Navcam, Hazcam e panorama Mastcam-Z scattati davvero dal punto in cui sta il rover, da sfogliare nel rapporto.
-Dalla profondità delle foto nasce la mappa dei rischi (tasto M), che suggerisce un percorso sicuro. Dove il rover non ha fotografato,
-rocce e sabbia soffice restano sconosciute: le rocce alte fermano il rover, quelle appuntite ne consumano le ruote.
+Click marks a point, drag moves the view, the right button rotates, the wheel zooms, WASD moves, Shift is faster, Q/E rotate, H shows the overview, M the hazard map,
+`+` and `-` change the speed of time, C switches between cinematic and chase camera, N mutes the sound.
+Free driving (live view only): G to start and drive with WASD, G again to switch to the camera, R sets the rover upright, Esc goes back to the mission.
 
-Comandi: clic segna un punto, trascina sposta la vista, tasto destro ruota, rotella zoom, WASD muovi, Maiusc più veloce, Q/E ruota,
-H vista d'insieme, `+` e `-` tempo, C riprese automatiche o inseguimento.
-Guida libera: G per entrare e guidare con WASD, G di nuovo per passare alla telecamera, R raddrizza il rover, Esc torna alla missione.
+Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed views; `?dtm=0` uses procedural terrain. Screenshots are in `docs/screenshots/`.
 
-Inquadrature: `?shot=hero`, `?shot=dusk`, `?shot=day`, `?shot=orbit`. Terreno procedurale: `?dtm=0`.
-Screenshot: `docs/screenshots/tappa1-*.jpg`, `tappa2-*.jpg`, `tappa3-*.jpg`, `tappa4-*.jpg`, `tappa5-*.jpg`.
+## Credits
 
-Il piano completo è nel documento "Mars Mission Control — piano v1".
-
-## Crediti
-
-- Modello 3D del rover: NASA/JPL-Caltech (nasa3d.arc.nasa.gov)
-- HiRISE DTM e ortoimmagini: NASA/JPL-Caltech/University of Arizona
-- Cratere e orizzonte: Mars 2020 Science Investigation CTX DEM Mosaic, USGS Astrogeology (immagini CTX: NASA/JPL-Caltech/MSSS)
-- Rocce e materiali del suolo scansionati: Poly Haven (CC0)
+- Rover 3D model: NASA/JPL-Caltech (nasa3d.arc.nasa.gov)
+- HiRISE DTM and orthoimages: NASA/JPL-Caltech/University of Arizona
+- Crater and horizon: Mars 2020 Science Investigation CTX DEM Mosaic, USGS Astrogeology (CTX images: NASA/JPL-Caltech/MSSS)
+- Scanned rocks and soil materials: Poly Haven (CC0)

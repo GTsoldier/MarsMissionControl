@@ -60,9 +60,9 @@ renderer.toneMappingExposure = shot.exposure;
 renderer.shadowMap.enabled = params.get('shadows') !== '0';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
-loading(0.1, 'Accendo le camere');
+loading(0.1, 'Turning on the cameras');
 await renderer.init();
-loading(0.15, 'Scarico la mappa di Jezero');
+loading(0.15, 'Downloading the map of Jezero');
 console.info('backend', renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2');
 
 const scene = new THREE.Scene();
@@ -92,7 +92,7 @@ field ??= createProceduralField();
 const fixedSun = params.has('shot') || !!saveName;
 const sunPathReady = fixedSun ? null : computeSunPath([field.layers.region, field.layers.base])
   .catch((err) => { console.warn('no moving relief shadows', err); return null; });
-loading(0.45, 'Preparo il terreno');
+loading(0.45, 'Preparing the terrain');
 const [soil, scans] = await Promise.all([loadAtlas('/data/soil.jpg', 2, 2, { repeat: true, anisotropy: 8 }), loadRockScans()]);
 const textures = { ...createGroundTextures(field), ortho, regionOrtho, soil };
 const ground = createGroundNodes(field, textures);
@@ -104,7 +104,7 @@ const turn = (v) => v.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
 const sunDir = sunVector(shot.sun[0], shot.sun[1] + spot.yaw);
 const crest = findCrest(field, spot);
 
-loading(0.6, 'Calcolo la luce del sol');
+loading(0.6, 'Computing the light of the sol');
 const sky = createMarsSky();
 const lighting = createLighting(renderer, scene, {
   sky, field, ground, sunDir, elevation: shot.sun[0], haze: shot.haze, sunPath: await sunPathReady,
@@ -126,7 +126,7 @@ knowledge.rocks = rocks;
 
 // NASA model if public/models/Perseverance.glb exists, procedural stand-in otherwise.
 // ?roverRot=<radians> fixes the model's forward axis if it faces the wrong way.
-loading(0.75, 'Monto il rover');
+loading(0.75, 'Assembling the rover');
 const rover = await loadRover({
   rotationY: Number(params.get('roverRot') ?? 0),
   headYaw: Number(params.get('headYaw') ?? 0),
@@ -135,7 +135,7 @@ console.info('rover', rover.userData.source);
 scene.add(rover);
 
 // Physics: the rover starts settled on the crest.
-loading(0.9, 'Collaudo le ruote');
+loading(0.9, 'Testing the wheels');
 await initPhysics();
 const sim = new RoverSim(field, rocks, rover.userData.rig?.geometry);
 sim.place(crest.x, crest.z, 0.95 + yaw);
@@ -232,7 +232,7 @@ function advance(dt) {
   dust.userData.update(sim, dt, clock.scale);
   updateRover(rover, sim, work);
   explorer.update(dt);
-  overlay.update(dt, session.overlay);
+  overlay.update(dt, session.overlay, session.away);
   hazards.update(dt, session.overlay && session.hazards && mission.phase === 'plan');
   moveStorm(dt);
   moveSun(mission.hour);
@@ -282,7 +282,11 @@ function renderFrame() {
   // Looking down from altitude there is no bright sky in frame: open up a little when the sun is low.
   const high = THREE.MathUtils.smoothstep(explorer.altitude, 15, 160) * THREE.MathUtils.smoothstep(25 - elevation, 0, 15);
   renderer.toneMappingExposure = exposure * (1 + 0.55 * high);
+  // Out of sight, but only from here: the rover's own cameras still see everything.
+  const unseen = session.away ? [rover, tracks, dust, drillMark].filter((o) => o.visible) : [];
+  for (const o of unseen) o.visible = false;
   if (usePost) pipeline.render(); else renderer.render(scene, camera);
+  for (const o of unseen) o.visible = true;
 }
 
 // One frame drawn outside setAnimationLoop (hidden tab, benchmark, capture). The node frame must advance as

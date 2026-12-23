@@ -174,7 +174,7 @@ export function createRoverCameras({ renderer, scene, rover, sim, field, rocks, 
     context.font = "400 17px 'IBM Plex Mono', monospace";
     context.fillStyle = '#d8d2c8';
     context.textAlign = 'center';
-    context.fillText(`SOL ${String(info.sol).padStart(4, '0')}   ${clockText(info.hour)} LMST   ${info.label}   ·   Mars Mission Control, simulazione`, width / 2, height + 23);
+    context.fillText(`SOL ${String(info.sol).padStart(4, '0')}   ${clockText(info.hour)} LMST   ${info.label}   ·   Mars Mission Control, simulation`, width / 2, height + 23);
     const { position: p } = sim.state, scan = new Scan(p.x, p.z, reach), here = { x: p.x, z: p.z, radius: BODY_RADIUS };
     const shot = { id: ++serial, kind, width, height: height + STAMP, ...info, pending: tiles.length, url: null, scan: null };
     const work = [];

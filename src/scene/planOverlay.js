@@ -111,6 +111,16 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
     m.label.hidden = false;
   }
 
+  /** Where the plan expects the rover to be at this hour. */
+  function expected({ forecast: { path, results }, systems: { hour } }) {
+    let i = results.findIndex((r) => !r.skipped && hour < r.to);
+    if (i < 0) return path[path.length - 1];
+    const from = i ? results[i - 1].end : 0, { end } = results[i], t0 = path[from].time;
+    const time = t0 + (path[end].time - t0) * Math.min(1, Math.max(0, (hour - results[i].from) / (results[i].to - results[i].from)));
+    for (i = from; i < end && path[i].time < time;) i++;
+    return path[i];
+  }
+
   let version = -1, phase = null, trip = 0, clock = 0;
   const up = new THREE.Vector3(), forward = new THREE.Vector3(), left = new THREE.Vector3(), basis = new THREE.Matrix4();
   function poseGhost(p) {
@@ -125,15 +135,15 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
     ghost.tone.value.set([ACCENT, WARN, BAD][p.risk]);
   }
 
-  function rebuild() {
-    const { commands, forecast, goal, selected } = mission, planning = mission.phase === 'plan' || mission.phase === 'uplink';
+  function rebuild(away) {
+    const { commands, forecast, goal, selected } = mission, planning = mission.phase === 'plan' || mission.phase === 'uplink' || away;
     const reporting = mission.phase === 'report' && !mission.report.missed;
     if (planning || reporting || mission.phase === 'run' || mission.phase === 'downlink') planned.userData.set(forecast.path, (x, z) => field.heightAt(x, z)); else planned.visible = false;
     if (reporting) driven.userData.set(mission.report.path, (x, z) => field.heightAt(x, z)); else driven.visible = false;
     const way = mission.phase === 'plan' && mission.suggestion;
     if (way) suggested.userData.set(alongGround([way.from, ...way.points]), (x, z) => field.heightAt(x, z)); else suggested.visible = false;
     for (const m of markers) { m.root.visible = false; m.label.hidden = true; }
-    place(marker(0, goalLook, 3.4), goal.x, goal.z, 'Obiettivo', 'goal');
+    place(marker(0, goalLook, 3.4), goal.x, goal.z, 'Target', 'goal');
     // Where the forecast sees trouble.
     const spot = planning && (forecast.problem ?? forecast.rock);
     if (spot) place(marker(1, forecast.problem ? badLook : goalLook, 2.6), spot.x, spot.z, '!', forecast.problem ? 'bad' : 'goal');
@@ -145,23 +155,27 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
   }
 
   const point = new THREE.Vector3();
-  /** Call once per frame, after the camera. */
-  function update(dt, shown) {
+  /** Call once per frame, after the camera. away: the rover is out of sight, the ghost stands where it should be by now. */
+  function update(dt, shown, away = false) {
     group.visible = shown;
     labels.hidden = !shown;
     if (!shown) { version = -1; return; }
     if (version !== mission.planVersion + mission.selected * 1e6 || phase !== mission.phase) {
       if (version % 1e6 !== mission.planVersion % 1e6 || phase !== mission.phase) trip = 0;
       version = mission.planVersion + mission.selected * 1e6; phase = mission.phase;
-      rebuild();
+      rebuild(away);
     }
     clock += dt;
     planned.userData.tick(clock);
 
     // The ghost runs through the plan once, then waits at the end, or at the end of the selected command.
     const { path, results } = mission.forecast;
-    ghost.mesh.visible = phase === 'plan' && path.length > 1;
-    if (ghost.mesh.visible) {
+    ghost.mesh.visible = (phase === 'plan' || away) && path.length > (away ? 0 : 1);
+    if (ghost.mesh.visible && away) {
+      const p = expected(mission);
+      poseGhost(p);
+      place(marker(mission.commands.length + 2, strong, 2.4), p.x, p.z, 'Expected here', 'waypoint on');
+    } else if (ghost.mesh.visible) {
       trip = Math.min(1, trip + dt / GHOST_TRIP);
       const i = mission.commands.findIndex((c) => c.id === mission.selected);
       const last = i >= 0 && results[i] ? results[i].end : path.length - 1;

@@ -7,11 +7,11 @@ import { MODES, FORECAST_PROBLEMS, NOTES, commandName, degrees, hours, meters, n
 const TONES = ['', 'warn', 'bad'];
 const range = (kind, sight = 1) => Math.round(PHOTOS[kind].reach * sight);
 const HINTS = {
-  wait: 'Il rover dorme: ricarica le batterie, e intanto l’aria si scalda.',
-  turn: 'Sulla sabbia scava: usalo dove il terreno è chiaro.',
-  photo: ({ kind }, { storm }) => `${PHOTOS[kind].size} Mbit. Una volta trasmessa, mostra rischi e rocce fino a ${range(kind, storm?.sight)} m${storm?.sight < 0.95 ? ': la polvere accorcia la vista' : ', dove arriva lo sguardo'}.`,
-  relay: 'Aspetta il prossimo orbiter dormendo, poi invia tutto a Terra: prima i dati più vecchi.',
-  sample: `Braccio e trapano: ${SAMPLE.minutes} minuti e ${SAMPLE.size} Mbit. Serve la roccia a meno di 2 m, davanti, e terreno sotto i ${SAMPLE.tilt}°.`,
+  wait: 'The rover sleeps: the batteries recharge while the air warms up.',
+  turn: 'On sand the wheels dig in: use it where the ground is light.',
+  photo: ({ kind }, { storm }) => `${PHOTOS[kind].size} Mbit. Once on Earth, it shows hazards and rocks up to ${range(kind, storm?.sight)} m away${storm?.sight < 0.95 ? ': dust shortens the view' : ', wherever there is a clear view'}.`,
+  relay: 'Sleeps until the next orbiter pass, then sends everything to Earth, oldest data first.',
+  sample: `Arm and drill: ${SAMPLE.minutes} minutes and ${SAMPLE.size} Mbit. The rock must be in front, less than 2 m away, on a slope below ${SAMPLE.tilt}°.`,
 };
 
 function Editor({ mission, command, index }) {
@@ -23,7 +23,7 @@ function Editor({ mission, command, index }) {
       <strong>{commandName(command)}</strong>
       {type === 'drive' && (
         <button className={mission.moving ? 'on' : ''} onClick={() => mission.startMoving()}>
-          {mission.moving ? 'Clicca il nuovo punto…' : 'Sposta punto'}
+          {mission.moving ? 'Click the new point…' : 'Move point'}
         </button>
       )}
       {type === 'turn' && [-45, -15, 15, 45].map((a) => (
@@ -34,9 +34,9 @@ function Editor({ mission, command, index }) {
       ))}
       {HINTS[type] && <span className="hint">{typeof HINTS[type] === 'function' ? HINTS[type](command, mission) : HINTS[type]}</span>}
       <span className="gap" />
-      <button disabled={index === 0} onClick={() => mission.shift(id, -1)} aria-label="Anticipa">←</button>
-      <button disabled={index === mission.commands.length - 1} onClick={() => mission.shift(id, 1)} aria-label="Posticipa">→</button>
-      <button className="remove" onClick={() => mission.remove(id)}>Elimina</button>
+      <button disabled={index === 0} onClick={() => mission.shift(id, -1)} aria-label="Move earlier">←</button>
+      <button disabled={index === mission.commands.length - 1} onClick={() => mission.shift(id, 1)} aria-label="Move later">→</button>
+      <button className="remove" onClick={() => mission.remove(id)}>Delete</button>
     </div>
   );
 }
@@ -56,7 +56,7 @@ function ModePicker({ mission, session }) {
   };
   return (
     <div className="modes">
-      <span className="caption">Guida</span>
+      <span className="caption">Driving</span>
       <div className="segments">
         {Object.entries(MODES).map(([key, { name, hint }]) => (
           <button key={key} className={key === mode ? 'on' : ''} title={hint} onClick={() => choose(key)}>{name}</button>
@@ -64,51 +64,51 @@ function ModePicker({ mission, session }) {
       </div>
       <span className="hint">{MODES[mode].hint}</span>
       <span className="gap" />
-      <button className={session.hazards ? 'on' : ''} onClick={() => session.toggleHazards()} title="Dalle foto del rover: ambra attenzione, rosso evita">
-        Rischi<i className="key care" /><i className="key avoid" /><kbd>M</kbd>
+      <button className={session.hazards ? 'on' : ''} onClick={() => session.toggleHazards()} title="From the rover’s photos: amber means caution, red means avoid">
+        Hazards<i className="key care" /><i className="key avoid" /><kbd>M</kbd>
       </button>
-      <button disabled={!way || mission.full} onClick={() => mission.followSuggestion()} title="Il percorso punteggiato sul terreno: evita i rischi noti">
-        Percorso sicuro{way ? ` · ${meters(way.length)}` : ''}
+      <button disabled={!way || mission.full} onClick={() => mission.followSuggestion()} title="The dotted route on the ground: it avoids the known hazards">
+        Safe route{way ? ` · ${meters(way.length)}` : ''}
       </button>
     </div>
   );
 }
 
 export function Timeline({ mission, session }) {
-  const { commands, forecast, phase, sequencer } = mission, planning = phase === 'plan';
+  const { commands, forecast, phase, sequencer, systems: { hour } } = mission, { away } = session, planning = phase === 'plan';
   const selected = commands.findIndex((c) => c.id === mission.selected);
   const add = (command) => mission.add(command);
   return (
     <section className="timeline panel">
       {planning && <ModePicker mission={mission} session={session} />}
       <div className="track">
-        {!commands.length && <p className="empty">Il piano è vuoto. Clicca sul terreno per dire al rover dove andare.</p>}
+        {!commands.length && <p className="empty">The plan is empty. Click on the ground to tell the rover where to go.</p>}
         {commands.map((c, i) => {
-          const r = forecast.results[i], log = sequencer?.log[i];
-          const status = log ? log.status : r.skipped ? 'skipped' : '';
+          const r = forecast.results[i], log = away ? null : sequencer?.log[i];
+          const status = log ? log.status : r.skipped ? 'skipped' : !away ? '' : hour >= r.to ? 'over' : hour >= r.from ? 'running' : 'pending'; // out of sight: by the clock
           return (
             <button
               key={c.id} className={`clip ${status} ${log ? '' : TONES[Math.max(r.risk, r.note ? 1 : 0)]} ${c.id === mission.selected ? 'on' : ''}`}
               style={{ flexGrow: Math.max(r.duration, 240) }} disabled={!planning} onClick={() => mission.select(c.id)}
             >
-              <b>{i + 1}</b><span>{commandName(c)}</span><i>{r.skipped ? 'non eseguito' : NOTES[(log ?? r).note] ?? `${clockText(r.from)} · ${hours(r.duration)}`}</i>
+              <b>{i + 1}</b><span>{commandName(c)}</span><i>{r.skipped ? 'not run' : NOTES[(log ?? r).note] ?? `${clockText(r.from)} · ${hours(r.duration)}`}</i>
             </button>
           );
         })}
       </div>
-      <DayChart mission={mission} />
+      <DayChart mission={mission} away={away} />
       {planning && selected >= 0 && <Editor mission={mission} command={commands[selected]} index={selected} />}
       {planning && (
         <div className="actions">
-          <button disabled={mission.full} onClick={() => add({ type: 'turn', angle: Math.PI / 4 })}>+ Ruota</button>
-          <button disabled={mission.full} onClick={() => add({ type: 'wait', minutes: 60 })}>+ Attendi</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'turn', angle: Math.PI / 4 })}>+ Turn</button>
+          <button disabled={mission.full} onClick={() => add({ type: 'wait', minutes: 60 })}>+ Wait</button>
           <button disabled={mission.full} onClick={() => add({ type: 'photo', kind: 'navcam' })}>+ Navcam</button>
           <button disabled={mission.full} onClick={() => add({ type: 'photo', kind: 'panorama' })}>+ Panorama</button>
-          {mission.def.sample && <button disabled={mission.full || !!mission.systems.sampled || commands.some((c) => c.type === 'sample')} onClick={() => add({ type: 'sample' })}>+ Campione</button>}
-          <button disabled={mission.full} onClick={() => add({ type: 'relay' })}>+ Trasmetti</button>
-          <button disabled={!commands.length} onClick={() => mission.edit(() => mission.clearPlan())}>Svuota</button>
+          {mission.def.sample && <button disabled={mission.full || !!mission.systems.sampled || commands.some((c) => c.type === 'sample')} onClick={() => add({ type: 'sample' })}>+ Sample</button>}
+          <button disabled={mission.full} onClick={() => add({ type: 'relay' })}>+ Send data</button>
+          <button disabled={!commands.length} onClick={() => mission.edit(() => mission.clearPlan())}>Clear</button>
           <span className="gap" />
-          <button className="primary" disabled={!commands.length} onClick={() => mission.send()}>Invia al rover</button>
+          <button className="primary" disabled={!commands.length} onClick={() => mission.send()}>Send to rover</button>
         </div>
       )}
     </section>
@@ -119,10 +119,10 @@ export function Timeline({ mission, session }) {
 function sampleVerdict({ def, commands }, f) {
   if (!def.sample) return null;
   const failed = f.results.findIndex((r, i) => commands[i].type === 'sample' && !r.skipped && r.note);
-  if (failed >= 0) return [`${failed + 1}. Il campione non riesce: ${NOTES[f.results[failed].note]}`, 'warn'];
+  if (failed >= 0) return [`${failed + 1}. The sample will fail: ${NOTES[f.results[failed].note]}`, 'warn'];
   const data = f.memory.find((k) => k.kind === 'sample');
   if (!data) return null;
-  return data.sent >= data.size ? ['Campione prelevato e dati a Terra', 'good'] : [`Campione a bordo: mancano ${num(data.size - data.sent)} Mbit da inviare`, 'warn'];
+  return data.sent >= data.size ? ['Sample collected, data on Earth', 'good'] : [`Sample on board: ${num(data.size - data.sent)} Mbit still to send`, 'warn'];
 }
 
 export function Forecast({ mission }) {
@@ -133,31 +133,31 @@ export function Forecast({ mission }) {
   const drive = commands.findLastIndex((c) => c.type === 'drive');
   const blind = drive >= 0 && !there && !commands.slice(drive).some((c) => c.type === 'photo');
   const rows = [
-    ['Percorso', meters(f.travelled)],
-    ['Fine dei comandi', clockText(f.finish)],
-    heat > 60 && [def.sample ? 'Riscaldamento' : 'Riscaldamento motori', hours(heat)],
-    ['Batteria a fine sol', `${num(f.dusk * 100)} %`, unsafe ? 'bad' : f.dusk < SAFE_LEVEL + 0.1 ? 'warn' : ''],
-    ['Pendenza massima', degrees((f.maxTilt * Math.PI) / 180), f.maxTilt > 27 ? 'bad' : f.maxTilt > 18 ? 'warn' : ''],
-    ['Slittamento massimo', `${num(f.maxSlip * 100)} %`, f.maxSlip > 0.8 ? 'bad' : f.maxSlip > 0.4 ? 'warn' : ''],
-    f.wear > 0.005 && ['Usura delle ruote', `${num(f.wear * 100)} %`, f.wear > 0.3 ? 'bad' : f.wear > 0.1 ? 'warn' : ''],
-    ['Terreno mai visto', `${num(f.unknown * 100)} %`, f.unknown > 0.5 ? 'warn' : ''],
-    data > 0 && [def.sample ? 'Dati non inviati' : 'Foto non inviate', `${num(aboard)} / ${MEMORY} Mbit`, aboard > 0 ? 'warn' : ''],
+    ['Distance', meters(f.travelled)],
+    ['Commands end at', clockText(f.finish)],
+    heat > 60 && [def.sample ? 'Heating' : 'Motor heating', hours(heat)],
+    ['Battery at end of sol', `${num(f.dusk * 100)}%`, unsafe ? 'bad' : f.dusk < SAFE_LEVEL + 0.1 ? 'warn' : ''],
+    ['Maximum tilt', degrees((f.maxTilt * Math.PI) / 180), f.maxTilt > 27 ? 'bad' : f.maxTilt > 18 ? 'warn' : ''],
+    ['Maximum slip', `${num(f.maxSlip * 100)}%`, f.maxSlip > 0.8 ? 'bad' : f.maxSlip > 0.4 ? 'warn' : ''],
+    f.wear > 0.005 && ['Wheel wear', `${num(f.wear * 100)}%`, f.wear > 0.3 ? 'bad' : f.wear > 0.1 ? 'warn' : ''],
+    ['Unseen ground', `${num(f.unknown * 100)}%`, f.unknown > 0.5 ? 'warn' : ''],
+    data > 0 && [def.sample ? 'Data not sent' : 'Photos not sent', `${num(aboard)} / ${MEMORY} Mbit`, aboard > 0 ? 'warn' : ''],
   ].filter(Boolean);
   return (
     <section className="forecast panel">
-      <h2>Previsione</h2>
+      <h2>Forecast</h2>
       {f.problem ? <p className="verdict bad">{f.problem.index + 1}. {FORECAST_PROBLEMS[f.problem.reason]}</p>
-        : unsafe ? <p className="verdict bad">Batteria troppo bassa a fine sol: safe mode, perdi il sol dopo</p>
+        : unsafe ? <p className="verdict bad">Battery too low at the end of the sol: safe mode, you lose the next sol</p>
           : sampling ? <p className={`verdict ${sampling[1]}`}>{sampling[0]}</p>
-          : f.rock ? <p className="verdict warn">{f.rock.index + 1}. Passa vicino a una roccia alta: aggirala o segui il percorso sicuro</p>
-            : there && f.unknown > 0.2 ? <p className="verdict warn">Arriva, se il terreno mai visto ({num(f.unknown * 100)} %) non nasconde nulla</p>
-            : there ? <p className="verdict good">{def.sample ? 'Arriva accanto alla roccia' : 'Arriva all’obiettivo'}</p>
-              : <p className="verdict">Si ferma a {meters(left)} dall’obiettivo</p>}
+          : f.rock ? <p className="verdict warn">{f.rock.index + 1}. Passes close to a tall rock: go around it or follow the safe route</p>
+            : there && f.unknown > 0.2 ? <p className="verdict warn">It gets there, if the unseen ground ({num(f.unknown * 100)}%) hides nothing</p>
+            : there ? <p className="verdict good">{def.sample ? 'It arrives next to the rock' : 'It reaches the target'}</p>
+              : <p className="verdict">It stops {meters(left)} from the target</p>}
       <Rows rows={rows} />
-      {heat > 60 && <p className="note">Al mattino i motori sono freddi. Se parti più tardi, il riscaldamento costa meno.</p>}
-      {blind && <p className="note">Non fotografi il punto d’arrivo: domani pianifichi su terreno mai visto.</p>}
-      {aboard > 0 && <p className="note">{def.sample ? 'Foto e campione contano' : 'Le foto contano'} solo quando arrivano {def.sample ? 'interi' : 'intere'} a Terra: {commands.some((c) => c.type === 'relay') ? 'un passaggio non basta, serve un altro “Trasmetti”.' : 'aggiungi un “Trasmetti”.'}</p>}
-      {f.unknown > 0.05 && <p className="note">Tratteggio: visto solo dall’orbita, senza rocce piccole e sabbia soffice.</p>}
+      {heat > 60 && <p className="note">The motors are cold in the morning. If you start later, heating costs less.</p>}
+      {blind && <p className="note">No photo at the end of the drive: tomorrow you will plan on unseen ground.</p>}
+      {aboard > 0 && <p className="note">{def.sample ? 'Photos and sample data' : 'Photos'} only count once they are complete on Earth: {commands.some((c) => c.type === 'relay') ? 'one pass is not enough, add another “Send data”.' : 'add “Send data”.'}</p>}
+      {f.unknown > 0.05 && <p className="note">Dashed: only seen from orbit, so small rocks and soft sand are missing.</p>}
     </section>
   );
 }

@@ -7,7 +7,8 @@ import { sunAt, DAY_END } from '../sim/sol.js';
 import { STORM_FROM } from '../sim/storm.js';
 import { Director } from '../camera/director.js';
 
-const FREE_SCALE = 30, RUN_SCALE = 60;
+const FREE_SCALE = 30, RUN_SCALE = 60, AWAY_SCALE = 180; // nothing to watch while the rover is out of sight: time goes faster
+const KEY = 'mars-mission-control.operations';
 
 export class Session {
   constructor({ mission, sim, clock, explorer, field }) {
@@ -20,6 +21,9 @@ export class Session {
     this.hazards = true; // hazard map shown while planning
     this.viewing = null; // picture of the album on screen
     this.pulse = 0;
+    // Real operations: the player only sends orders. No free driving, and nothing is seen or heard of the rover from the
+    // moment it starts until its data are on Earth. The simulation does not know about it.
+    try { this.remote = localStorage.getItem(KEY) === 'real'; } catch { this.remote = false; }
     clock.scale = FREE_SCALE;
     this.rover = () => { const { position, heading } = sim.state; return { x: position.x, z: position.z, heading }; };
     explorer.onTake = () => {
@@ -50,6 +54,15 @@ export class Session {
     else if ((e.code === 'Delete' || e.code === 'Backspace') && mission.selected && !free.active) mission.remove(mission.selected);
   }
 
+  setRemote(on) {
+    this.remote = on;
+    try { localStorage.setItem(KEY, on ? 'real' : 'live'); } catch { /* not remembered */ }
+    this.mission.emit();
+  }
+
+  /** The rover is working and Earth does not know how it is going. */
+  get away() { return this.remote && ['run', 'downlink'].includes(this.mission.phase); }
+
   toggleHazards() { this.hazards = !this.hazards; this.mission.emit(); }
 
   /** Shows a picture of the album; null closes the viewer. */
@@ -59,10 +72,10 @@ export class Session {
     this.mission.emit();
   }
 
-  changeTime(dir) { this.clock.change(dir); this.mission.emit(); }
+  changeTime(dir) { if (this.away) return; this.clock.change(dir); this.mission.emit(); }
 
   // ---- free driving
-  get canDrive() { return ['briefing', 'plan', 'report'].includes(this.mission.phase) && !this.mission.report?.lost; }
+  get canDrive() { return !this.remote && ['briefing', 'plan', 'report'].includes(this.mission.phase) && !this.mission.report?.lost; }
 
   startFree() {
     if (!this.canDrive) return;
@@ -97,6 +110,10 @@ export class Session {
     this.phase = phase;
     this.viewing = null;
     const { explorer, director } = this;
+    if (this.away) { // the camera stays over the plan
+      if (phase === 'run') { this.clock.scale = AWAY_SCALE; this.overview(); }
+      return;
+    }
     if (phase === 'run') { this.clock.scale = RUN_SCALE; explorer.follow(null); director.start(); return; }
     director.stop();
     explorer.follow(null);
@@ -110,7 +127,7 @@ export class Session {
   /** Planning: rover and destination in one view, from behind the rover. Report: the drive just done, beside the card. */
   overview() {
     if (this.director.on || this.free.active || ['menu', 'end'].includes(this.mission.phase)) return;
-    const { goal, phase, report, before } = this.mission, r = this.rover(), done = phase === 'report' && !report.missed;
+    const { goal, phase, report, before } = this.mission, r = this.away ? before : this.rover(), done = phase === 'report' && !report.missed;
     const from = done ? before : r, to = done ? r : goal;
     const dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz), yaw = Math.atan2(-dx, -dz) + 0.4;
     const far = Math.min(1, Math.max(0, d - 130) / 70); // a long way needs a higher view, or the rover ends up under the plan
@@ -141,6 +158,7 @@ export class Session {
 
   toggleCamera() {
     const { explorer, director, mission, free } = this;
+    if (this.away) return;
     if (mission.phase === 'run') {
       if (director.on) { director.stop(); explorer.follow(this.rover); } else { explorer.follow(null); director.start(); }
     } else if (free.active) explorer.follow(explorer.chase ? null : this.rover);
@@ -148,7 +166,7 @@ export class Session {
   }
 
   /** The plan is drawn on the ground, except over the film shots. */
-  get overlay() { return !this.free.active && !this.director.on && !['menu', 'end', 'briefing', 'downlink', 'idle', 'night'].includes(this.mission.phase); }
+  get overlay() { return this.away || !this.free.active && !this.director.on && !['menu', 'end', 'briefing', 'downlink', 'idle', 'night'].includes(this.mission.phase); }
 
   update(dt) {
     const { free, mission, clock, sim } = this;

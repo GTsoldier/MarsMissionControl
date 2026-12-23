@@ -99,7 +99,7 @@ export class Sound {
 
   /** What the short sounds depend on. */
   look() {
-    const { mission: m, sim } = this.game, q = m.phase === 'run' ? m.sequencer : null;
+    const { mission: m, sim, session } = this.game, q = m.phase === 'run' && !session.away ? m.sequencer : null; // out of sight, out of hearing
     return {
       phase: m.phase, commands: m.commands.length, left: Math.ceil(m.left ?? 0), rolled: sim.rolled,
       photo: q?.activity === 'photo' && !q.done ? q.index : -1, failed: !!q?.failure,
@@ -129,14 +129,15 @@ export class Sound {
   /** Every frame. */
   update(dt) {
     const { sim, mission } = this.game;
-    if (sim.rolled !== this.last.rolled || mission.sequencer?.failure) this.react();
+    const { away } = this.game.session;
+    if (!away && (sim.rolled !== this.last.rolled || mission.sequencer?.failure)) this.react();
     if (!this.ready) return;
     if ((this.wait = (this.wait ?? 0) - dt) > 0) return; // twenty times a second is plenty: the levels glide
     dt = 0.05 - this.wait;
     this.wait = 0.05;
     const levels = listen(this.game);
     this.voices.set(levels, this.ctx.currentTime);
-    if (this.fell !== sim.rolled) { if (sim.rolled && mission.phase === 'run' || sim.rolled && this.game.session.free.active) this.cue('crash', levels.near); this.fell = sim.rolled; }
+    if (this.fell !== sim.rolled) { if (sim.rolled && mission.phase === 'run' && !away || sim.rolled && this.game.session.free.active) this.cue('crash', levels.near); this.fell = sim.rolled; }
     if (levels.drive > 0.1 && (this.clankIn -= dt * (0.4 + levels.pace)) < 0) { this.clankIn = 1.2 + Math.random() * 5; this.cue('clank', levels.near); }
     if ((this.beat -= dt) > 0) return;
     this.beat = 0.6 + Math.random() * 0.25;

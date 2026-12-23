@@ -30,19 +30,19 @@ export function strategies(mmc) {
   knowledge.reveal((a.x + goal.x) / 2, (a.z + goal.z) / 2, 95);
   const part = (t) => ({ x: a.x + (goal.x - a.x) * t, z: a.z + (goal.z - a.z) * t }), way = route(a, goal).points.map((p) => drive(p));
   const list = {
-    'dritto, poi campione': [[drive(goal), R], [S, R, R]],
-    'percorso sicuro, poi campione': [[...way, R], [S, R, R]],
-    'con navcam': [[drive(goal), N, R], [S, R, R]],
-    'con panorama': [[drive(goal), P, R], [S, R, R]],
-    'con panorama, tutti i passaggi': [[drive(goal), P, R, R], [S, R, R]],
-    'panorama anche al campione': [[drive(goal), N, R, R], [S, P, R, R], [R, R]],
-    'panorama prima del campione': [[drive(goal), R], [P, S, R, R], [R, R]],
-    'tutto il primo sol': [[drive(goal), S, R], [R, R], [R, R]],
-    'tutto il primo sol, cieca': [[drive(goal, 'blind'), S, R, R], [drive(goal), S, R, R], [R, R]],
-    'metà e metà': [[drive(part(0.55)), N, R], [drive(goal), S, R], [R, R]],
-    'metà e metà, passaggio presto': [[drive(part(0.7)), N, R], [drive(goal), S, R, R], [R, R]],
-    'campione al sol 3': [[drive(part(0.55)), R], [drive(goal), R], [S, R, R]],
-    'campione al sol 3 con foto': [[drive(part(0.55)), P, R], [drive(goal), P, R], [S, R, R]],
+    'straight, then sample': [[drive(goal), R], [S, R, R]],
+    'safe route, then sample': [[...way, R], [S, R, R]],
+    'with navcam': [[drive(goal), N, R], [S, R, R]],
+    'with panorama': [[drive(goal), P, R], [S, R, R]],
+    'with panorama, every pass': [[drive(goal), P, R, R], [S, R, R]],
+    'panorama at the sample too': [[drive(goal), N, R, R], [S, P, R, R], [R, R]],
+    'panorama before the sample': [[drive(goal), R], [P, S, R, R], [R, R]],
+    'all on the first sol': [[drive(goal), S, R], [R, R], [R, R]],
+    'all on the first sol, blind': [[drive(goal, 'blind'), S, R, R], [drive(goal), S, R, R], [R, R]],
+    'half and half': [[drive(part(0.55)), N, R], [drive(goal), S, R], [R, R]],
+    'half and half, early pass': [[drive(part(0.7)), N, R], [drive(goal), S, R, R], [R, R]],
+    'sample on sol 3': [[drive(part(0.55)), R], [drive(goal), R], [S, R, R]],
+    'sample on sol 3 with photos': [[drive(part(0.55)), P, R], [drive(goal), P, R], [S, R, R]],
   };
   return Object.entries(list).map(([name, plans]) => [name, ...onPaper(mmc, plans).map((l) => `   ${l}`)].join('\n')).join('\n');
 }

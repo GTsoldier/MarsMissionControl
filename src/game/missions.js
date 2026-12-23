@@ -14,37 +14,37 @@ export const GOOD_CHARGE = 0.3; // battery at the end that earns a star
  */
 export const MISSIONS = {
   first: {
-    number: 1, name: 'Primo sol', photo: 'panorama', forgiving: true, mapped: true,
-    goal: 'Raggiungi il masso a 60 m e scatta un panorama',
+    number: 1, name: 'First sol', photo: 'panorama', forgiving: true, mapped: true,
+    goal: 'Reach the boulder 60 m away and take a panorama',
     stars: [
-      { text: 'Panorama arrivato a Terra' },
-      { text: 'Tutto in un solo sol', test: (t) => t.sols <= 1 },
-      { text: 'Nessuna roccia appuntita urtata', test: (t) => t.wear === 0 },
+      { text: 'Panorama received on Earth' },
+      { text: 'All in a single sol', test: (t) => t.sols <= 1 },
+      { text: 'No sharp rocks hit', test: (t) => t.wear === 0 },
     ],
   },
   crest: {
-    number: 2, name: 'La cresta', sols: 3,
-    goal: 'Porta il rover in cima alla cresta, a 200 m, entro 3 sol',
+    number: 2, name: 'The ridge', sols: 3,
+    goal: 'Reach the top of the ridge, 200 m away, in 3 sols',
     // A real crest: from orbit the straight line looks fine, but it crosses soft sand after 60 m.
     spot: { hirise: { start: { x: -237, z: 214 }, goal: { x: -96, z: 72 } } },
     stars: [
-      { text: 'Rover sulla cima entro 3 sol' },
-      { text: 'Mai su sabbia soffice non fotografata prima', test: (t) => !t.blindSand },
-      { text: `Batteria oltre il ${GOOD_CHARGE * 100} % alla fine`, test: (t) => t.charge > GOOD_CHARGE },
+      { text: 'On top of the ridge within 3 sols' },
+      { text: 'Never on soft sand without photographing it first', test: (t) => !t.blindSand },
+      { text: `Battery above ${GOOD_CHARGE * 100}% at the end`, test: (t) => t.charge > GOOD_CHARGE },
     ],
   },
   storm: {
-    number: 3, name: 'Prima della tempesta', sols: 3, sample: true, storm: true,
-    goal: 'Preleva un campione dal masso e trasmetti i dati prima della tempesta',
+    number: 3, name: 'Before the storm', sols: 3, sample: true, storm: true,
+    goal: 'Sample the boulder and send the data before the storm hits',
     // A dark boulder in the open, toward the storm. goal: 1.5 m from its near side.
     spot: { hirise: { start: { x: 670.95, z: -429.45 }, goal: { x: 681.01, z: -544.08 }, rock: { x: 681.32, z: -547.72 } } },
     stars: [
-      { text: 'Dati del campione a Terra prima della tempesta' },
-      { text: 'Anche tutte le foto a Terra, niente rimasto a bordo', test: (t) => t.aboard === 0 },
-      { text: 'Tutto finito con un sol di anticipo', test: (t) => t.sols <= 2 },
+      { text: 'Sample data on Earth before the storm' },
+      { text: 'All photos on Earth too, nothing left on board', test: (t) => t.aboard === 0 },
+      { text: 'Everything done one sol early', test: (t) => t.sols <= 2 },
     ],
   },
-  explore: { name: 'Esplorazione', endless: true, goal: 'Obiettivi sempre più lontani, senza limiti di tempo' },
+  explore: { name: 'Exploration', endless: true, goal: 'Targets farther and farther away, with no time limit' },
 };
 
 /** Why a mission is lost with this report, or null. sol: the one just ended. */

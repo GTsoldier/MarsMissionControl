@@ -6,7 +6,7 @@ import { LOSSES, meters, num } from './format.js';
 import { photoName } from './Photos.jsx';
 
 export function Stars({ count, of = 3 }) {
-  return <span className="stars" role="img" aria-label={`${count} stelle su ${of}`}>{Array.from({ length: of }, (_, i) => <i key={i} className={i < count ? 'on' : ''}>★</i>)}</span>;
+  return <span className="stars" role="img" aria-label={`${count} of ${of} stars`}>{Array.from({ length: of }, (_, i) => <i key={i} className={i < count ? 'on' : ''}>★</i>)}</span>;
 }
 
 export function HowTo({ onClose }) {
@@ -16,40 +16,57 @@ export function HowTo({ onClose }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
   return (
-    <section className="howto" role="dialog" aria-label="Come si gioca">
+    <section className="howto" role="dialog" aria-label="How to play">
       <div className="panel">
-        <h1>Come si gioca</h1>
-        <p>Un comando impiega minuti ad arrivare su Marte. Non guidi il rover: prepari la sua giornata e scopri dopo com’è andata.</p>
+        <h1>How to play</h1>
+        <p>A command takes minutes to reach Mars. You do not steer the rover: you plan its day, and learn later how it went.</p>
         <ol>
-          <li><b>Pianifica.</b> Clicca sul terreno per segnare la strada. Il rover trasparente mostra la previsione.</li>
-          <li><b>Fotografa.</b> Rocce e sabbia si vedono solo dove il rover ha guardato. In rosso il terreno da evitare.</li>
-          <li><b>Trasmetti.</b> Una foto conta quando arriva a Terra: serve il passaggio di un orbiter.</li>
-          <li><b>Invia</b> prima che la finestra radio si chiuda, poi guarda il rover eseguire.</li>
-          <li><b>Tieni d’occhio la batteria:</b> sotto il {num(SAFE_LEVEL * 100)} % alle 17 il rover si blocca per un sol, cioè un giorno marziano.</li>
+          <li><b>Plan.</b> Click on the ground to mark the route. The see-through rover shows the forecast.</li>
+          <li><b>Take photos.</b> Rocks and sand only show up where the rover has looked. Red marks the ground to avoid.</li>
+          <li><b>Send data.</b> A photo counts once it is on Earth, and that takes an orbiter passing overhead.</li>
+          <li><b>Send the plan</b> before the radio window closes, then find out how the rover did.</li>
+          <li><b>Watch the battery:</b> below {num(SAFE_LEVEL * 100)}% at 17:00, the rover shuts down for a whole sol, a Martian day.</li>
         </ol>
-        <p className="note">Clic segna un punto · trascina sposta la vista · tasto destro ruota · rotella zoom · WASD muovi · M mappa dei rischi · N suoni</p>
-        <div className="actions"><button className="primary" autoFocus onClick={onClose}>Ho capito</button></div>
+        <p className="note">Click marks a point · drag moves the view · right button rotates · wheel zooms · WASD moves · M hazard map · N sound</p>
+        <div className="actions"><button className="primary" autoFocus onClick={onClose}>Got it</button></div>
       </div>
     </section>
   );
 }
 
-export function Menu({ mission }) {
+const VIEWS = [
+  [false, 'Live view', 'Watch the rover carry out your plan, and take the wheel in free driving.'],
+  [true, 'Real operations', 'You only give orders. The rover works out of sight, and you learn how it went when its data reaches Earth.'],
+];
+/** How the missions are followed. Same missions, same rules. */
+function ViewPicker({ session }) {
+  return (
+    <div className="view" role="group" aria-label="How to follow the rover">
+      <div className="segments">
+        {VIEWS.map(([remote, name]) => <button key={name} aria-pressed={remote === session.remote} className={remote === session.remote ? 'on' : ''} onClick={() => session.setRemote(remote)}>{name}</button>)}
+      </div>
+      <p className="note">{VIEWS.find(([remote]) => remote === session.remote)[2]}</p>
+    </div>
+  );
+}
+
+export function Menu({ mission, session }) {
   const [help, setHelp] = useState(false);
   return (
     <>
       <section className="menu">
-        <span className="caption">Cratere Jezero, Marte</span>
+        <span className="caption">Jezero Crater, Mars</span>
         <h1>Mars Mission Control</h1>
-        <p>Sei tu a decidere la prossima giornata del rover. Hai una sola finestra per dirglielo.</p>
-        <nav aria-label="Missioni">
+        <p>You decide what the rover does next. You have a single window to tell it.</p>
+        <nav aria-label="Missions">
           {Object.entries(MISSIONS).map(([id, m]) => (
             <button key={id} onClick={() => mission.begin(id)}>
               <b>{m.number ?? '∞'}</b><strong>{m.name}</strong>{m.stars && <Stars count={bestOf(id)} />}<span>{m.goal}</span>
             </button>
           ))}
         </nav>
-        <div className="actions"><button onClick={() => setHelp(true)}>Come si gioca</button></div>
+        <ViewPicker session={session} />
+        <div className="actions"><button onClick={() => setHelp(true)}>How to play</button></div>
       </section>
       {help && <HowTo onClose={() => setHelp(false)} />}
     </>
@@ -61,13 +78,13 @@ export function Ending({ mission, session }) {
   const loss = o.loss && LOSSES[o.loss], photo = !loss && (mission.album.findLast((p) => p.kind === (def.photo ?? 'panorama') && p.shot?.url) ?? mission.album.findLast((p) => p.sol > 0 && p.shot?.url));
   return (
     <section className="card panel ending">
-      <span className="caption">{def.number ? `Missione ${def.number} · ` : ''}{def.name}</span>
-      <h1 className={loss ? 'bad' : 'good'}>{loss ? loss.title : 'Missione compiuta'}</h1>
+      <span className="caption">{def.number ? `Mission ${def.number} · ` : ''}{def.name}</span>
+      <h1 className={loss ? 'bad' : 'good'}>{loss ? loss.title : 'Mission accomplished'}</h1>
       {loss ? <p>{loss.advice}</p> : (
         <>
           <Stars count={o.count} />
           <ul className="goals">
-            {def.stars.map((s, i) => <li key={s.text} className={o.stars[i] ? 'on' : ''}><b aria-label={o.stars[i] ? 'Ottenuta' : 'Mancata'}>{o.stars[i] ? '★' : '☆'}</b>{s.text}</li>)}
+            {def.stars.map((s, i) => <li key={s.text} className={o.stars[i] ? 'on' : ''}><b aria-label={o.stars[i] ? 'Earned' : 'Missed'}>{o.stars[i] ? '★' : '☆'}</b>{s.text}</li>)}
           </ul>
         </>
       )}
@@ -75,15 +92,15 @@ export function Ending({ mission, session }) {
         <div className="roll"><button className={photo.kind} onClick={() => session.view(mission.album.indexOf(photo))}><img src={photo.shot.url} alt={photoName(photo)} /><span>{photoName(photo)}, sol {photo.sol}</span></button></div>
       )}
       <dl>
-        <div><dt>Sol usati</dt><dd>{o.sols}</dd></div>
-        <div><dt>Percorsi</dt><dd>{meters(o.travelled)}</dd></div>
-        <div><dt>Foto arrivate a Terra</dt><dd>{o.photos}</dd></div>
-        <div><dt>Batteria alla fine</dt><dd>{num(o.charge * 100)} %</dd></div>
-        <div><dt>Usura delle ruote</dt><dd>{num(o.wear * 100)} %</dd></div>
+        <div><dt>Sols used</dt><dd>{o.sols}</dd></div>
+        <div><dt>Distance driven</dt><dd>{meters(o.travelled)}</dd></div>
+        <div><dt>Photos received on Earth</dt><dd>{o.photos}</dd></div>
+        <div><dt>Battery at the end</dt><dd>{num(o.charge * 100)}%</dd></div>
+        <div><dt>Wheel wear</dt><dd>{num(o.wear * 100)}%</dd></div>
       </dl>
       <div className="actions">
         {!loss && next && <button className="primary" onClick={() => mission.begin(next)}>{MISSIONS[next].name}</button>}
-        <button className={loss || !next ? 'primary' : ''} onClick={() => mission.begin()}>Riprova</button>
+        <button className={loss || !next ? 'primary' : ''} onClick={() => mission.begin()}>Try again</button>
         <button onClick={() => mission.openMenu()}>Menu</button>
       </div>
     </section>

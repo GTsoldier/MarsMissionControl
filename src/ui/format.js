@@ -1,9 +1,9 @@
-// Italian number formatting and the wording of what can go wrong.
+// Numbers, names of the commands, and the wording of what can go wrong. The interface is in American English.
 export const num = (v, digits = 0) => {
-  const s = Math.abs(v).toFixed(digits).replace('.', ',');
+  const s = Math.abs(v).toFixed(digits);
   return v < 0 && /[1-9]/.test(s) ? `−${s}` : s;
 };
-export const meters = (v) => `${num(v, v < 10 ? 1 : 0)} m`;
+export const meters = (v) => `${num(v, v < 10 ? 1 : 0)}\u00a0m`;
 export const degrees = (rad) => `${num((Math.abs(rad) * 180) / Math.PI)}°`;
 /** Rover time: "1 h 05 min", "12 min". */
 export const hours = (seconds) => {
@@ -16,52 +16,61 @@ export const countdown = (seconds) => {
 };
 
 export const MODES = {
-  blind: { name: 'Cieca', hint: 'Veloce. Non guarda dove va: urta le rocce e rovina le ruote, e sulla sabbia arriva corta.' },
-  visual: { name: 'Visiva', hint: 'Metà velocità. Corregge lo slittamento e si ferma davanti a rocce alte e pendii troppo ripidi.' },
-  auto: { name: 'Autonoma', hint: 'La più lenta. Segue la mappa dei rischi e aggira da sola ciò che incontra, ma può fermarsi.' },
+  blind: { name: 'Blind', hint: 'Fast. It does not look where it is going: it hits rocks, wears down the wheels, and falls short on sand.' },
+  visual: { name: 'Visual', hint: 'Half the speed. It corrects for slip and stops before tall rocks and slopes that are too steep.' },
+  auto: { name: 'Autonomous', hint: 'The slowest. It follows the hazard map and steers around what it meets, but it may stop.' },
 };
 
-export const PHOTO_NAMES = { navcam: 'Foto Navcam', panorama: 'Panorama', hazcam: 'Hazcam', sample: 'Dati del campione' };
+export const PHOTO_NAMES = { navcam: 'Navcam photo', panorama: 'Panorama', hazcam: 'Hazcam', sample: 'Sample data' };
 /** Why a command did nothing. */
-export const NOTES = { memory: 'memoria piena, foto persa', nopass: 'nessun passaggio rimasto', partial: 'invio parziale',
-  reach: 'roccia fuori portata', slope: 'terreno troppo inclinato', again: 'già prelevato' };
+export const NOTES = { memory: 'memory full, photo lost', nopass: 'no passes left', partial: 'partly sent',
+  reach: 'rock out of reach', slope: 'ground too steep', again: 'already collected' };
 
 /** What stopped the rover, and what to do about it. */
 export const FAILURES = {
-  rock: { title: 'Fermo davanti a una roccia alta', advice: 'Le camere l’hanno vista in tempo e il rover sta bene. Fotografa e segui il percorso sicuro.' },
-  tilt: { title: 'Fermo per sicurezza: pendio troppo ripido', advice: 'Il rover sta bene. Aggira il pendio con un waypoint a lato.' },
-  slip: { title: 'Fermo per sicurezza: le ruote slittano', advice: 'La sabbia scura è soffice. Torna indietro e passa sul terreno più chiaro.' },
-  stuck: { title: 'Insabbiato', advice: 'Le ruote girano a vuoto. Metti un waypoint pochi metri dietro il rover: di solito esce in retromarcia.' },
-  blocked: { title: 'Bloccato da un ostacolo', advice: 'Arretra di qualche metro e scegli un’altra strada, o usa la guida autonoma.' },
-  astray: { title: 'Arrivato nel posto sbagliato', advice: 'La guida cieca conta i giri delle ruote: dove slittano, il rover crede di essere più avanti di quanto è. Sulla sabbia usa la guida visiva.' },
-  time: { title: 'Sol finito prima dei comandi', advice: 'Alle 17 il rover si spegne per la notte: riprendi da dove si è fermato.' },
-  power: { title: 'Batteria scarica: comandi interrotti', advice: 'Guida e foto consumano più di quanto entra. Accorcia il piano o aggiungi un’attesa per ricaricare.' },
-  rolled: { title: 'Rover ribaltato', advice: 'Da Terra non si può raddrizzare. Oltre 30° di pendenza laterale si rovescia.' },
+  rock: { title: 'Stopped before a tall rock', advice: 'The cameras saw it in time and the rover is fine. Take a photo and follow the safe route.' },
+  tilt: { title: 'Safety stop: slope too steep', advice: 'The rover is fine. Go around the slope with a waypoint to one side.' },
+  slip: { title: 'Safety stop: the wheels are slipping', advice: 'Dark sand is soft. Go back and cross on lighter ground.' },
+  stuck: { title: 'Stuck in the sand', advice: 'The wheels are spinning. Put a waypoint a few meters behind the rover: it can usually back out.' },
+  blocked: { title: 'Blocked by an obstacle', advice: 'Back up a few meters and choose another route, or use autonomous driving.' },
+  astray: { title: 'Arrived in the wrong place', advice: 'Blind driving counts wheel turns: where the wheels slip, the rover thinks it has gone farther than it has. On sand, use visual driving.' },
+  time: { title: 'The sol ended before the commands did', advice: 'At 17:00 the rover shuts down for the night. Pick up from where it stopped.' },
+  power: { title: 'Battery low: commands interrupted', advice: 'Driving and photos use more power than comes in. Shorten the plan, or add a wait to recharge.' },
+  rolled: { title: 'Rover rolled over', advice: 'It cannot be set upright from Earth. It tips over on side slopes steeper than 30°.' },
 };
 export const BRIEFINGS = {
-  first: ['Il rover è appena arrivato su Marte e non puoi guidarlo in diretta: un comando impiega più di dieci minuti. Prepara un piano, invialo, leggi com’è andata.', 'La strada fino al masso è già stata fotografata durante la discesa. Qui puoi sbagliare: è una prova.'],
-  crest: ['Dall’orbita la strada diritta sembra buona. Ma da lassù la sabbia soffice e le rocce piccole non si vedono.', 'Perdi se il rover si insabbia, si ribalta o va in safe mode.'],
-  storm: ['Una tempesta di polvere arriva da nord. L’ultimo orbiter passa alle 14:20 del sol 3: dopo, nessuno può più ricevere i dati.', 'Il braccio lavora solo accanto alla roccia. Guida lunga e campione nello stesso sol scaricano la batteria.', 'Perdi se i dati non arrivano a Terra in tempo, o se il rover si insabbia o si ribalta.'],
-  explore: ['Un masso dopo l’altro, sempre più lontano, su terreno che nessuno ha mai visto da vicino. Finisce solo se il rover si ribalta.'],
+  first: ['The rover has just landed on Mars, and you cannot steer it live: a command takes more than ten minutes to get there. Prepare a plan, send it, and read how it went.', 'The route to the boulder was photographed during the descent. You are allowed to make mistakes here: this is a practice run.'],
+  crest: ['From orbit, the straight route looks good. But soft sand and small rocks cannot be seen from up there.', 'You lose if the rover gets stuck, rolls over or enters safe mode.'],
+  storm: ['A dust storm is coming from the north. The last orbiter passes at 14:20 on sol 3: after that, no one can receive the data.', 'The arm only works right next to the rock. A long drive and a sample in the same sol drain the battery.', 'You lose if the data does not reach Earth in time, or if the rover gets stuck or rolls over.'],
+  explore: ['One boulder after another, farther and farther away, on ground no one has ever seen up close. It ends only if the rover rolls over.'],
 };
 /** Why a mission is lost. */
 export const LOSSES = {
-  rolled: { title: 'Rover ribaltato: missione finita', advice: 'Oltre 30° di pendenza laterale si rovescia, e da Terra non si può raddrizzare.' },
-  stuck: { title: 'Rover insabbiato: missione finita', advice: 'La sabbia scura è una trappola: fotografala prima e giraci attorno.' },
-  safe: { title: 'Safe mode: missione finita', advice: 'La batteria è scesa troppo. Dividi la strada in tappe più corte e lascia riposare il rover.' },
-  storm: { title: 'La tempesta è arrivata prima dei dati', advice: 'Il campione conta solo quando è a Terra. Arriva al masso il primo sol, preleva la mattina del secondo e tieni libera la memoria.' },
-  late: { title: 'I sol sono finiti', advice: 'Il rover non è arrivato in tempo. Servono circa 80 m al sol: usa ogni finestra.' },
+  rolled: { title: 'Rover rolled over: mission lost', advice: 'It tips over on side slopes steeper than 30°, and it cannot be set upright from Earth.' },
+  stuck: { title: 'Rover stuck in the sand: mission lost', advice: 'Dark sand is a trap: photograph it first, then go around it.' },
+  safe: { title: 'Safe mode: mission lost', advice: 'The battery ran too low. Split the drive into shorter legs and let the rover rest.' },
+  storm: { title: 'The storm got here before the data did', advice: 'The sample only counts once its data is on Earth. Reach the boulder on the first sol, collect the sample on the second morning, and keep the memory free.' },
+  late: { title: 'Out of sols', advice: 'The rover did not arrive in time. It takes about 80 m per sol: use every window.' },
 };
 export const FORECAST_PROBLEMS = {
-  rock: 'Roccia alta sulla strada: si fermerà lì davanti',
-  tilt: 'Pendio troppo ripido: si fermerà per sicurezza', slip: 'Sabbia soffice: si fermerà per sicurezza', stuck: 'Rischia di insabbiarsi',
-  time: 'Non finisce prima delle 17', power: 'Batteria scarica prima della fine', blocked: 'Nessun passaggio trovato', rolled: 'Rischia di ribaltarsi',
+  rock: 'Tall rock in the way: it will stop there',
+  tilt: 'Slope too steep: it will stop for safety', slip: 'Soft sand: it will stop for safety', stuck: 'It may get stuck in the sand',
+  time: 'It will not finish by 17:00', power: 'Battery empty before the end', blocked: 'No way through found', rolled: 'It may roll over',
 };
 export const commandName = (c) => {
-  if (c.type === 'drive') return `Guida ${MODES[c.mode].name.toLowerCase()}`;
-  if (c.type === 'turn') return `Ruota ${degrees(c.angle)} ${c.angle > 0 ? 'a sinistra' : 'a destra'}`;
+  if (c.type === 'drive') return `${MODES[c.mode].name} drive`;
+  if (c.type === 'turn') return `Turn ${degrees(c.angle)} ${c.angle > 0 ? 'left' : 'right'}`;
   if (c.type === 'photo') return PHOTO_NAMES[c.kind];
-  if (c.type === 'relay') return 'Trasmetti i dati';
-  if (c.type === 'sample') return 'Campione';
-  return `Attendi ${hours(c.minutes * 60)}`;
+  if (c.type === 'relay') return 'Send data';
+  if (c.type === 'sample') return 'Sample';
+  return `Wait ${hours(c.minutes * 60)}`;
 };
+/** The commands as they are read out before they leave: distances, and bearings clockwise from north. */
+export const orders = ({ commands, forecast: { path } }) => commands.map((c, i) => {
+  if (c.type === 'relay') return 'Send data on the next orbiter pass';
+  if (c.type === 'sample') return 'Drill the rock and collect a sample';
+  if (c.type !== 'drive') return commandName(c);
+  const before = commands.findLast((k, j) => j < i && k.type === 'drive') ?? path[0], dx = c.x - before.x, dz = c.z - before.z; // north is -z
+  const bearing = Math.round((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+  return `${commandName(c)}, ${meters(Math.hypot(dx, dz))}, bearing ${String(bearing).padStart(3, '0')}°`;
+});

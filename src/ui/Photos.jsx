@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { clockText } from '../sim/sol.js';
 import { PHOTO_NAMES } from './format.js';
 
-export const photoName = ({ kind, shot }) => (kind === 'hazcam' ? `Hazcam ${shot?.side === 'rear' ? 'posteriore' : 'anteriore'}` : PHOTO_NAMES[kind]);
+export const photoName = ({ kind, shot }) => (kind === 'hazcam' ? `Hazcam, ${shot?.side === 'rear' ? 'rear' : 'front'}` : PHOTO_NAMES[kind]);
 
 export function FilmRoll({ photos, session }) {
   const { album } = session.mission;
@@ -39,15 +39,15 @@ export function Viewer({ session }) {
   if (!photo?.shot?.url) return null;
   const slide = (e) => { if (drag.current !== null) { frame.current.scrollLeft += drag.current - e.clientX; drag.current = e.clientX; } };
   return (
-    <section className="viewer" role="dialog" aria-label="Foto del rover">
+    <section className="viewer" role="dialog" aria-label="Rover photos">
       <header>
         <strong>{photoName(photo)}</strong>
         <span className="caption">Sol {photo.sol} · {clockText(photo.hour)}</span>
         <span className="gap" />
-        <span className="caption">{at + 1} di {album.length}</span>
-        <button disabled={at === 0} onClick={() => session.view(at - 1)} aria-label="Foto precedente">←</button>
-        <button disabled={at === album.length - 1} onClick={() => session.view(at + 1)} aria-label="Foto successiva">→</button>
-        <button onClick={() => session.view(null)}>Chiudi <kbd>Esc</kbd></button>
+        <span className="caption">{at + 1} of {album.length}</span>
+        <button disabled={at === 0} onClick={() => session.view(at - 1)} aria-label="Previous photo">←</button>
+        <button disabled={at === album.length - 1} onClick={() => session.view(at + 1)} aria-label="Next photo">→</button>
+        <button onClick={() => session.view(null)}>Close <kbd>Esc</kbd></button>
       </header>
       <div
         className="frame" ref={frame}
@@ -55,7 +55,7 @@ export function Viewer({ session }) {
         onPointerMove={slide} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
         onWheel={(e) => { frame.current.scrollLeft += e.deltaY + e.deltaX; }}
       >
-        <img src={photo.shot.url} alt={`${photoName(photo)}, sol ${photo.sol}, ore ${clockText(photo.hour)}`} draggable={false} onLoad={centre} />
+        <img src={photo.shot.url} alt={`${photoName(photo)}, sol ${photo.sol}, ${clockText(photo.hour)}`} draggable={false} onLoad={centre} />
       </div>
     </section>
   );
