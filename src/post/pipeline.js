@@ -59,8 +59,10 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   const graded = Fn(() => {
     let c = display.rgb;
     c = c.mul(params.gain).add(params.lift.mul(float(1).sub(c)));
-    c = c.sub(0.5).mul(params.contrast).add(0.5);
-    const luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    // Contrast on the brightness only: channel by channel it took the blue out of everything dark, and shade turned red.
+    const weights = vec3(0.2126, 0.7152, 0.0722), before = dot(c, weights).max(0.001);
+    const luma = before.sub(0.5).mul(params.contrast).add(0.5).max(before.mul(0.8));
+    c = c.mul(luma.div(before));
     c = mix(vec3(luma), c, params.saturation);
     // Split tone: cool shadows, warm highlights.
     c = c.add(mix(vec3(-0.012, -0.004, 0.018), vec3(0.018, 0.006, -0.014), smoothstep(0.15, 0.85, luma)));

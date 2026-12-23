@@ -52,8 +52,9 @@ export function createMarsSky() {
     const band = exp(up.abs().mul(-12.0)).mul(near.mul(0.5).add(0.2)).mul(0.3);
     const horizonGlow = mix(horizonDay, aureoleColor, dusk.mul(pow(near, 6.0))).mul(band);
 
-    // Sun disc: smaller and paler than from Earth (Mars is 1.52 AU away).
-    const disc = smoothstep(0.99988, 0.99996, cosTheta).mul(30.0).mul(disc01).mul(float(1).sub(storm.near.mul(0.8))).mul(float(1).sub(storm.inside));
+    // Sun disc: smaller and paler than from Earth (Mars is 1.52 AU away): 0.35 degrees across. Measured on the chord, because the
+    // cosine of so small an angle has no digits left in single precision.
+    const disc = smoothstep(0.0036, 0.0025, dir.sub(sunDirection).length()).mul(30.0).mul(disc01).mul(float(1).sub(storm.near.mul(0.8))).mul(float(1).sub(storm.inside));
 
     const below = smoothstep(0.0, -0.15, dir.y);
     const color = base.add(warmGlow).add(blueGlow).add(horizonGlow).add(vec3(1.0, 0.98, 0.95).mul(disc));

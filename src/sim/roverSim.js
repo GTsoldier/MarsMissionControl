@@ -22,6 +22,7 @@ export const STEP = 1 / 60;
 // toward it. Sideways only: nose up, the load sits on the bogie pivots and a high mass would rear the rover.
 export const TIP_ANGLE = 31;
 const COM_HEIGHT = 0.7;
+const TIPPED = Math.cos((72 * Math.PI) / 180); // well beyond the balance of the real masses, about 60 degrees: from less it can fall back on its wheels
 
 const GROUND = 0x0001, ROVER = 0x0002;
 const group = (member, filter) => (member << 16) | filter;
@@ -259,15 +260,16 @@ export class RoverSim {
     const p = this.at, q = body.rotation();
     this.ground.follow(p.x, p.z);
     const up = rotate(q, v3(0, 1, 0));
-    if (!this.rolled && up.y < 0.55) { // past the point of no return: tumble as a rigid body
+    if (!this.rolled && up.y < TIPPED) { // past the point of no return: tumble as a rigid body
       this.rolled = true;
       this.world.gravity = { x: 0, y: -GRAVITY, z: 0 };
       for (const c of this.wheelColliders) c.setEnabled(true);
-      body.setAngularDamping(3); // regolith gives way: it ends up on its side instead of cartwheeling downhill
       for (const w of wheels) { w.load = 0; w.touching = false; w.omega = 0; }
     }
     this.time += dt;
     if (this.rolled) {
+      // Regolith gives way and mast and deck dig in: it stays on its side or its back instead of cartwheeling downhill.
+      body.setAngularDamping(up.y < 0.1 ? 14 : 0.4);
       this.world.step();
       this.follow(p, dt);
       const v = body.linvel();
@@ -297,7 +299,9 @@ export class RoverSim {
       w.contact = addScaled(v3(hubX, hubY, hubZ), w.normal, -geo.radius);
       const sand = this.field.surface ? this.field.surface.sand.bilinear(hubX, hubZ) : 0;
       soilAt(sand, this.ground.onRock(w.contact.x, w.contact.z), w.soil);
-      return (support - rest.y) / up.y;
+      // How far to slide along the body's up axis to meet the ground, which rises or falls on the way: ignoring its slope
+      // made the answer jump back and forth at every step on steep, uneven ground, and the rover bounced instead of climbing.
+      return w.lift + ((support - hubY) * w.normal.y) / Math.max(dot(w.normal, up), 0.3);
     });
 
     // 2. Split the offsets into free linkage motion and what is left to carry load.

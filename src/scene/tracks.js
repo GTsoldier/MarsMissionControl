@@ -183,14 +183,23 @@ export function createTracks({ field, ground, textures, sunDir, wheels, width })
   group.userData.lay = lay;
   group.userData.setSun = (d) => sun.value.set(d.x, d.z).divideScalar(Math.max(d.y, 0.05));
   /** Remember the tracks as they are; rewind() goes back there (free driving leaves no trace), clear() removes all. */
-  group.userData.mark = () => { for (const r of ribbons) r.saved = { rows: r.rows, tip: r.tip }; };
+  group.userData.mark = () => {
+    // A copy, because a long free drive pushes the older rows out.
+    for (const r of ribbons) r.saved = { rows: r.rows, tip: r.tip, data: r.attrs.map((a) => a.array.slice(0, r.rows * COLUMNS * a.itemSize)) };
+  };
   const cut = (r, rows, tip) => {
     Object.assign(r, { rows, tip, last: null });
     r.geo.setDrawRange(0, Math.max(0, rows - 1) * (COLUMNS - 1) * 6);
     r.mesh.visible = rows > 4;
   };
   group.userData.rewind = () => {
-    for (const r of ribbons) if (r.saved && r.rows >= r.saved.rows) cut(r, r.saved.rows, r.saved.tip); else cut(r, 0, null);
+    for (const r of ribbons) {
+      const { rows, tip, data } = r.saved ?? { rows: 0, tip: null, data: [] };
+      data.forEach((d, i) => r.attrs[i].array.set(d));
+      cut(r, rows, tip);
+      r.dirty = rows ? [0, rows] : [Infinity, 0];
+      r.saved = null;
+    }
   };
   group.userData.clear = () => { for (const r of ribbons) cut(r, 0, null); };
   return group;

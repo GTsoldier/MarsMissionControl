@@ -37,6 +37,7 @@ export class Session {
 
   key(e) {
     const { mission, free } = this;
+    if (e.code !== 'KeyN' && document.querySelector('#ui [role=dialog]')) return; // a page over the game: its keys are not for the rover
     if (e.code === 'KeyG') { if (free.active) this.steer(!free.steering); else this.startFree(); }
     else if (e.code === 'Escape') { if (free.active) this.endFree(); else if (mission.moving) mission.startMoving(); }
     else if (e.code === 'KeyC') this.toggleCamera();

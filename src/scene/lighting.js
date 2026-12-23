@@ -8,7 +8,10 @@ import { softShadow } from './softShadow.js';
 import { STORM_FROM, STORM_HEIGHT } from '../sim/storm.js';
 
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
-const HIGH_SUN = new THREE.Color(0xffe4c8), LOW_SUN = new THREE.Color(0xf4f1ff), Y = new THREE.Vector3(0, 1, 0);
+// The colours of the ground come from pictures taken in this light: a yellow sun would tint them twice.
+const HIGH_SUN = new THREE.Color(0xfff2e4), LOW_SUN = new THREE.Color(0xf4f1ff), Y = new THREE.Vector3(0, 1, 0);
+// Light from the sky: butterscotch by day, greyer and cooler when the sun is low and the blue glow opens around it.
+const HIGH_SKY = new THREE.Color(0xdcbfa6), LOW_SKY = new THREE.Color(0xcfbab2);
 const AXIS = new THREE.Vector3(SKY_AXIS.x, SKY_AXIS.y, SKY_AXIS.z), spin = new THREE.Matrix4();
 
 /**
@@ -125,6 +128,7 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
     open.value.set(warm.r, warm.g, warm.b).multiplyScalar(lerp(2.2, 4.2, high) * direct);
     radiance.value.copy(open.value).multiplyScalar(sunLeft(direction, elevation));
     const dim = (1 - 0.22 * (storm?.near ?? 0)) * (1 - 0.35 * (storm?.inside ?? 0));
+    hemi.color.lerpColors(LOW_SKY, HIGH_SKY, THREE.MathUtils.smoothstep(elevation, 2, 22));
     hemi.intensity = dim * lerp(0.85, 1, clamp((elevation - 8) / 6, 0, 1)) * lerp(0.14, 1, day);
     glow.value.set(0x9a6748).multiplyScalar((0.12 + 0.55 * Math.max(direction.y, 0)) * lerp(0.08, 1, day));
     // Shadows keep a sun just above the horizon: by then it gives no light.
