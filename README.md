@@ -35,7 +35,8 @@ Two ways to follow the rover, chosen in the menu. The missions, the rules and th
 ## Controls
 
 Click marks a point, drag moves the view, the right button rotates, the wheel zooms, WASD moves, Shift is faster, Q/E rotate, H shows the overview, M the hazard map,
-`+` and `-` change the speed of time, C switches between cinematic and chase camera, N mutes the sound.
+`+` and `-` change the speed of time, C switches between cinematic and chase camera, N mutes the sound,
+Esc pauses the mission and leads back to the main menu.
 Free driving (live view only): G to start and drive with WASD, G again to switch to the camera, R sets the rover upright, Esc goes back to the mission.
 
 Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed views; `?dtm=0` uses procedural terrain. Screenshots are in `docs/screenshots/`.

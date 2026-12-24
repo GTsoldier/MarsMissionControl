@@ -126,6 +126,7 @@ export class ExplorerCamera {
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (this.frozen) return;
       if (!/^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code)) return;
       if (!this.walk && /^Key[WASD]$/.test(e.code)) return;
       this.keys.add(e.code);
@@ -134,6 +135,9 @@ export class ExplorerCamera {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.pointers.clear(); });
   }
+
+  /** Paused: no key and no drag reaches the camera. */
+  freeze(on) { this.frozen = on; this.keys.clear(); this.pointers.clear(); }
 
   /** The user interrupts a flight: continue from where the camera is. */
   take() {

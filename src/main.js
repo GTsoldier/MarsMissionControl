@@ -222,6 +222,7 @@ if (!fixedSize) {
   else if (!params.has('shot') && !params.has('cam')) explorer.set(session.opening());
 }
 function advance(dt) {
+  if (session.paused) return;
   session.update(dt);
   tracks.userData.update();
   const work = mission.sequencer?.work, drilling = work && rover.userData.arm?.isDrilling(work.done);
@@ -261,7 +262,7 @@ function watchMovement() {
   rover.position.toArray(pose, 0);
   rover.quaternion.toArray(pose, 3);
   const same = viewBefore.equals(camera.matrixWorld) && lensBefore.equals(camera.projectionMatrix) && pose.every((v, i) => Math.abs(v - poseBefore[i]) < 1e-6)
-    && sunHour === hourBefore && !session.free.active && mission.phase !== 'run' && !cameras.busy && !(front && mission.phase === 'end' && mission.engulf < 1);
+    && sunHour === hourBefore && !session.free.active && (session.paused || mission.phase !== 'run' && !cameras.busy) && !(front && mission.phase === 'end' && mission.engulf < 1);
   viewBefore.copy(camera.matrixWorld);
   lensBefore.copy(camera.projectionMatrix);
   poseBefore.set(pose);

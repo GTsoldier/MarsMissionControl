@@ -6,7 +6,7 @@ import { clockText } from '../sim/sol.js';
 import { level } from '../sim/systems.js';
 import { Battery } from './DayChart.jsx';
 import { Briefing, Execution, FreeDriving, OutOfSight, Report, Resting, Signal } from './Cards.jsx';
-import { Ending, Menu } from './Menu.jsx';
+import { Ending, Menu, Pause } from './Menu.jsx';
 import { SoundControl } from './SoundControl.jsx';
 import { Viewer } from './Photos.jsx';
 import { countdown, meters, num } from './format.js';
@@ -27,20 +27,14 @@ function TopBar({ mission, session }) {
       {mission.storm && ['plan', 'report'].includes(mission.phase) && <span className="stat">Storm <b className={mission.sol >= mission.def.sols ? 'bad' : mission.sol > 1 ? 'warn' : ''}>{num(mission.storm.distance / 1000, mission.storm.distance < 10000 ? 1 : 0)} km</b> away</span>}
       {['plan', 'report'].includes(mission.phase) && mission.album.some((p) => p.shot?.url) && <button onClick={() => session.view(mission.album.length - 1)}>Photos</button>}
       {mission.phase === 'plan' && !session.remote && <button onClick={() => session.startFree()}>Free driving <kbd>G</kbd></button>}
-      {['plan', 'report'].includes(mission.phase) && <Leave mission={mission} />}
+      <button onClick={() => session.pause(true)}>Menu <kbd>Esc</kbd></button>
     </header>
   );
 }
 
-/** Back to the menu: asks once, because the mission is lost. */
-function Leave({ mission }) {
-  const [sure, setSure] = useState(false);
-  return <button className={sure ? 'on' : ''} onBlur={() => setSure(false)} onClick={() => (sure ? mission.openMenu() : setSure(true))}>{sure ? 'Abandon the mission?' : 'Menu'}</button>;
-}
-
 const HELP = {
-  plan: [['Click', 'marks a point'], ['Drag', 'moves the view'], ['Right button', 'rotates'], ['Wheel', 'zooms'], ['WASD', 'moves'], ['H', 'overview'], ['M', 'hazard map']],
-  look: [['Drag', 'moves the view'], ['Right button', 'rotates'], ['Wheel', 'zooms'], ['WASD', 'moves'], ['H', 'overview']],
+  plan: [['Click', 'marks a point'], ['Drag', 'moves the view'], ['Right button', 'rotates'], ['Wheel', 'zooms'], ['WASD', 'moves'], ['H', 'overview'], ['M', 'hazard map'], ['Esc', 'pauses']],
+  look: [['Drag', 'moves the view'], ['Right button', 'rotates'], ['Wheel', 'zooms'], ['WASD', 'moves'], ['H', 'overview'], ['Esc', 'pauses']],
   drive: [['WASD', 'drives the rover'], ['G', 'switches to the camera'], ['Right button', 'rotates the view'], ['Wheel', 'zooms']],
   fly: [['WASD', 'moves the camera'], ['Shift', 'goes faster'], ['G', 'back to driving'], ['Right button', 'rotates'], ['Drag', 'moves the view']],
 };
@@ -64,6 +58,7 @@ function App({ mission, session }) {
   return (
     <>
       <SoundControl sound={session.sound} />
+      <div className="game" inert={session.paused}>
       {!['menu', 'briefing', 'night', 'idle', 'end'].includes(phase) && <TopBar {...props} />}
       {phase === 'menu' && <Menu {...props} />}
       {phase === 'end' && <Ending {...props} />}
@@ -78,6 +73,8 @@ function App({ mission, session }) {
         {(phase === 'plan' || phase === 'uplink' || phase === 'run') && <Timeline {...props} />}
       </div>
       {session.viewing !== null && <Viewer session={session} />}
+      </div>
+      {session.paused && <Pause {...props} />}
     </>
   );
 }

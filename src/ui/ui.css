@@ -173,6 +173,9 @@
 #ui .goals { list-style: none; padding: 0; display: grid; gap: 4px; } #ui .goals li { display: flex; gap: 9px; } #ui .goals b { color: var(--warn); font-weight: 400; }
 #ui .ending .stars { font-size: 32px; line-height: 1; } #ui .ending .goals li:not(.on) { color: var(--soft); } #ui .ending .goals li:not(.on) b { color: var(--soft); }
 #ui .howto { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: #05080b99; pointer-events: auto; }
+#ui .game { display: contents; }
+#ui .pause { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: #0a0f15; pointer-events: auto; }
+#ui .pause > .panel { width: min(320px, calc(100vw - 48px)); padding: 22px 26px; display: grid; gap: 10px; }
 #ui .howto > div { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto; padding: 22px 26px; display: grid; gap: 14px; background: #0e141bf2; }
 #ui .howto ol { padding-left: 20px; display: grid; gap: 8px; } #ui .howto ol ::marker { color: var(--accent); font-family: var(--mono); }
 
@@ -182,4 +185,6 @@
 #labels > .bad { border-color: var(--bad); color: var(--bad); }
 #labels > .on { background: var(--accent); color: #0b1a18; }
 @media (max-width: 1280px) { #ui .sound { top: 70px; } } /* the bar reaches the corner */
-@media (max-width: 900px) { #ui .hint, #ui .top nav { display: none; } }
+@media (max-width: 1140px) { #ui .top { gap: 12px; padding-inline: 10px; } #ui .top nav { gap: 9px; } #ui .top kbd { display: none; } }
+@media (max-width: 1070px) { #ui .top nav { display: none; } }
+@media (max-width: 900px) { #ui .hint { display: none; } }

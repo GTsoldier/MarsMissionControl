@@ -65,11 +65,11 @@ export class Sound {
     this.rest();
   }
 
-  /** No sound, and no work for the processor, while muted or behind another tab. */
+  /** No sound, and no work for the processor, while muted, paused or behind another tab. */
   rest() {
     if (!this.ctx) return;
     clearTimeout(this.pause);
-    if (this.muted || document.hidden) this.pause = setTimeout(() => this.ctx.suspend(), document.hidden ? 0 : 250);
+    if (this.muted || document.hidden || this.game.session.paused) this.pause = setTimeout(() => this.ctx.suspend(), document.hidden ? 0 : 250);
     else this.ctx.resume().catch(() => {});
   }
 

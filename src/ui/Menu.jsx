@@ -27,8 +27,32 @@ export function HowTo({ onClose }) {
           <li><b>Send the plan</b> before the radio window closes, then find out how the rover did.</li>
           <li><b>Watch the battery:</b> below {num(SAFE_LEVEL * 100)}% at 17:00, the rover shuts down for a whole sol, a Martian day.</li>
         </ol>
-        <p className="note">Click marks a point · drag moves the view · right button rotates · wheel zooms · WASD moves · M hazard map · N sound</p>
+        <p className="note">Click marks a point · drag moves the view · right button rotates · wheel zooms · WASD moves · M hazard map · N sound · Esc pauses</p>
         <div className="actions"><button className="primary" autoFocus onClick={onClose}>Got it</button></div>
+      </div>
+    </section>
+  );
+}
+
+/** Everything stops, and the ground is covered: no planning while the radio window stands still. */
+export function Pause({ mission, session }) {
+  const [help, setHelp] = useState(false), [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (help) return undefined; // "how to play" has its own Esc
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); if (!e.repeat) session.pause(false); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [help, session]);
+  if (help) return <div className="pause"><HowTo onClose={() => setHelp(false)} /></div>;
+  return (
+    <section className="pause" role="dialog" aria-modal="true" aria-label="Paused">
+      <div className="panel">
+        <span className="caption">{mission.def.number ? `Mission ${mission.def.number} · ` : ''}{mission.def.name} · sol {mission.sol}</span>
+        <h1>Paused</h1>
+        <button className="primary" autoFocus onClick={() => session.pause(false)}>Resume <kbd>Esc</kbd></button>
+        <button onClick={() => setHelp(true)}>How to play</button>
+        <button className={sure ? 'on' : ''} onBlur={() => setSure(false)} onClick={() => (sure ? session.quit() : setSure(true))}>{sure ? 'Abandon the mission?' : 'Main menu'}</button>
+        <p className="note">If you go back to the main menu, your progress in this mission is lost.</p>
       </div>
     </section>
   );

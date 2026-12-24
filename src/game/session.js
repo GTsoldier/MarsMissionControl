@@ -1,5 +1,5 @@
 // Connects the mission to the world: which camera each phase uses, the keys, free driving, and time passing.
-//   G  free driving; there, WASD switch between rover and camera      Esc  back to the mission
+//   G  free driving; there, WASD switch between rover and camera      Esc  back to the mission; there, pause
 //   M  hazard map     N  sound on and off
 //   C  film camera / chase     + -  time     R  rover upright (free driving)     H  see rover and destination
 import { FreeDrive } from '../sim/freeDrive.js';
@@ -21,6 +21,7 @@ export class Session {
     this.hazards = true; // hazard map shown while planning
     this.viewing = null; // picture of the album on screen
     this.pulse = 0;
+    this.paused = false;
     // Real operations: the player only sends orders. No free driving, and nothing is seen or heard of the rover from the
     // moment it starts until its data are on Earth. The simulation does not know about it.
     try { this.remote = localStorage.getItem(KEY) === 'real'; } catch { this.remote = false; }
@@ -43,7 +44,7 @@ export class Session {
     const { mission, free } = this;
     if (e.code !== 'KeyN' && document.querySelector('#ui [role=dialog]')) return; // a page over the game: its keys are not for the rover
     if (e.code === 'KeyG') { if (free.active) this.steer(!free.steering); else this.startFree(); }
-    else if (e.code === 'Escape') { if (free.active) this.endFree(); else if (mission.moving) mission.startMoving(); }
+    else if (e.code === 'Escape') { if (free.active) this.endFree(); else if (mission.moving) mission.startMoving(); else this.pause(true); }
     else if (e.code === 'KeyC') this.toggleCamera();
     else if (e.code === 'KeyR' && free.active) free.recover();
     else if (e.code === 'KeyH') this.overview();
@@ -62,6 +63,20 @@ export class Session {
 
   /** The rover is working and Earth does not know how it is going. */
   get away() { return this.remote && ['run', 'downlink'].includes(this.mission.phase); }
+
+  // ---- pause: nothing moves, and the map is covered, or the radio window would mean nothing
+  get canPause() { return !this.free.active && !['menu', 'briefing', 'end'].includes(this.mission.phase); }
+
+  pause(on) {
+    if (on === this.paused || on && !this.canPause) return;
+    this.paused = on;
+    this.explorer.freeze(on);
+    this.sound?.rest();
+    this.mission.emit();
+  }
+
+  /** Leaves the mission, whatever is going on. */
+  quit() { this.pause(false); this.mission.openMenu(); }
 
   toggleHazards() { this.hazards = !this.hazards; this.mission.emit(); }
 
@@ -169,6 +184,7 @@ export class Session {
   get overlay() { return this.away || !this.free.active && !this.director.on && !['menu', 'end', 'briefing', 'downlink', 'idle', 'night'].includes(this.mission.phase); }
 
   update(dt) {
+    if (this.paused) return;
     const { free, mission, clock, sim } = this;
     dt = Math.min(dt, 0.25);
     if (free.active) {

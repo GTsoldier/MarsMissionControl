@@ -56,8 +56,9 @@ export class Mission {
     this.emit();
   }
 
+  /** At any moment: what was going on is dropped. */
   openMenu() {
-    if (!['briefing', 'plan', 'report', 'end'].includes(this.phase)) return;
+    if (this.phase === 'menu') return;
     this.begin('first'); // the menu shows the rover at the landing site
     this.phase = 'menu';
     this.emit();
