@@ -34,6 +34,7 @@ function scannedGeometry(scans, variant, detail) {
 
 function rockMaterial(scans) {
   const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.85, metalness: 0, specularIntensity: 0.3 });
+  mat.shadowSide = THREE.DoubleSide; // with the back faces alone the ground touching the rock stayed in the sun: a pale line along its foot
   // Instance transform: position + uniform scale, and a rotation quaternion.
   mat.positionNode = Fn(() => {
     const place = attribute('place', 'vec4'), q = attribute('spin', 'vec4');

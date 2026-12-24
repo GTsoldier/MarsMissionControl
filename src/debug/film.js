@@ -13,16 +13,17 @@ const toward = (v) => Math.atan2(-v.x, -v.z); // where the camera stands to look
 
 /**
  * mission: where it is set (its landing site). hour: number, or [from, to]. drive: how many times faster than life the rover
- * drives. from, to: camera, as in ExplorerCamera, around the rover; turn is the angle from its nose. still: the camera does not follow.
+ * drives. from, to: camera, as in ExplorerCamera, around the rover; turn is the angle from its nose, ahead metres toward it. still: the camera does not follow.
  */
 export const CLIPS = {
-  descent: { mission: 'first', seconds: 12, hour: 16.2, from: { turn: 2.2, pitch: 0.5, dist: 150, lift: 0 }, to: { turn: 3.0, pitch: 0.16, dist: 11, lift: 1 } },
+  descent: { mission: 'first', seconds: 12, hour: 16.2, from: { turn: 2.2, pitch: 0.5, dist: 150, lift: 0 }, to: { turn: 0.75, pitch: 0.12, dist: 7.5, lift: 1 } },
   sunset: { mission: 'first', seconds: 10, hour: [16.9, 17.5], sun: true, from: { yaw: -0.2, pitch: -0.04, dist: 10, lift: 1.8 }, to: { yaw: 0.1, pitch: -0.05, dist: 8.6, lift: 1.8 } },
-  wheels: { mission: 'first', seconds: 9, hour: 16.3, drive: 12, from: { turn: 0.85, pitch: 0.1, dist: 3.8, lift: 0.4 }, to: { turn: 1.25, pitch: 0.13, dist: 3.2, lift: 0.4 } },
+  wheels: { mission: 'first', seconds: 9, hour: 16.3, drive: 12, from: { turn: 0.85, pitch: 0.1, dist: 3.8, lift: 0.4, ahead: 0.3 }, to: { turn: 1.2, pitch: 0.12, dist: 3.4, lift: 0.4, ahead: 0.75 } },
+  portrait: { mission: 'first', seconds: 10, hour: 16.1, from: { turn: 0.35, pitch: 0.2, dist: 2.6, lift: 1.75, ahead: 0.75 }, to: { turn: 1.35, pitch: 0.42, dist: 4.2, lift: 1.1, ahead: 0.1 } },
   passing: { mission: 'crest', seconds: 10, hour: 16.4, drive: 24, still: true, ahead: 7, from: { turn: 0.9, pitch: 0.06, dist: 9, lift: 0.9 }, to: { turn: 1.3, pitch: 0.06, dist: 9, lift: 0.9 } },
-  tracks: { mission: 'crest', seconds: 10, hour: 15.8, drive: 24, before: 45, from: { turn: 2.9, pitch: 0.3, dist: 11, lift: 0.5 }, to: { turn: 2.3, pitch: 0.42, dist: 24, lift: 0.3 } },
-  night: { mission: 'first', seconds: 9, hour: [17.7, 18.7], from: { turn: 0.5, pitch: -0.12, dist: 9, lift: 2.1 }, to: { turn: 0.7, pitch: -0.16, dist: 8.5, lift: 2.3 } },
-  drill: { mission: 'storm', seconds: 12, hour: 10.5, arm: true, from: { turn: 1.8, pitch: 0.1, dist: 5.6, lift: 1 }, to: { turn: 1.75, pitch: 0.16, dist: 3.6, lift: 0.9 } },
+  tracks: { mission: 'crest', seconds: 10, hour: 15.8, drive: 24, before: 45, from: { turn: 2.9, pitch: 0.3, dist: 11, lift: 0.5 }, to: { turn: 2.75, pitch: 0.36, dist: 15, lift: 0.3 } },
+  night: { mission: 'first', seconds: 9, hour: [17.45, 18.35], from: { turn: 0.5, pitch: -0.12, dist: 9, lift: 2.1 }, to: { turn: 0.7, pitch: -0.16, dist: 8.5, lift: 2.3 } },
+  drill: { mission: 'storm', seconds: 12, hour: 10.5, arm: true, from: { turn: 1.8, pitch: 0.1, dist: 5.6, lift: 1 }, to: { turn: 1.75, pitch: 0.15, dist: 4.5, lift: 1.15 } },
   front: { mission: 'storm', seconds: 12, hour: 15.5, storm: [0, 0.12], from: { yaw: 0.62, pitch: -0.02, dist: 14, lift: 1.6 }, to: { yaw: 0.46, pitch: -0.04, dist: 10, lift: 1.9 } },
   engulfed: { mission: 'storm', seconds: 14, hour: 17.1, storm: [0.12, 1], from: { yaw: 0.55, pitch: -0.04, dist: 11, lift: 1.9 }, to: { yaw: 0.4, pitch: 0.02, dist: 8, lift: 1.5 } },
 };
@@ -69,8 +70,8 @@ async function stage(mmc, name) {
     const s = {};
     for (const key of Object.keys(clip.from)) s[key] = mix(clip.from[key], clip.to[key], k);
     if ('dist' in s) s.dist = clip.from.dist * (clip.to.dist / clip.from.dist) ** k;
-    const { turn, ...state } = s, ahead = clip.ahead ?? 0;
-    const at = clip.still ? { x: start.x + Math.sin(h0) * ahead, z: start.z + Math.cos(h0) * ahead } : work ? { x: work.at.x - Math.sin(h0) * 0.7, z: work.at.z - Math.cos(h0) * 0.7 } : sim.at;
+    const { turn, ahead: nose = 0, ...state } = s, ahead = clip.ahead ?? 0;
+    const at = clip.still ? { x: start.x + Math.sin(h0) * ahead, z: start.z + Math.cos(h0) * ahead } : work ? { x: work.at.x - Math.sin(h0) * 0.7, z: work.at.z - Math.cos(h0) * 0.7 } : { x: sim.at.x + Math.sin(sim.state.heading) * nose, z: sim.at.z + Math.cos(sim.state.heading) * nose };
     if (turn !== undefined) state.yaw = (clip.still ? h0 : sim.state.heading) + turn;
     if (clip.sun) state.yaw += toward(mmc.sunAt(17));
     mmc.advance(dt);

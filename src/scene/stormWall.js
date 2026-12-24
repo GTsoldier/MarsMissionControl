@@ -87,7 +87,9 @@ export function createStormWall({ sky, radiance }) {
     const solid = thin.oneMinus(), color = light.div(max(solid, 0.001)).toVar();
     // Air in between, and loose dust running ahead along the ground.
     const air = float(1).sub(exp(distance.div(-52000))), foot = exp(max(height, 0).div(-260)).mul(0.6);
-    color.assign(mix(color, sky1.mul(vec3(0.66, 0.5, 0.38)), foot));
+    const low = sky1.mul(vec3(0.66, 0.5, 0.38)).toVar();
+    color.assign(mix(low, color, smoothstep(0, 0.14, solid))); // its colour comes in with it: else a step in the sky, where the first wisp begins
+    color.assign(mix(color, low, foot));
     color.assign(mix(color, sky1, air.mul(0.8)));
     const alpha = smoothstep(0, 0.94, max(solid, foot.mul(1.4))).mul(smoothstep(ABOVE, ABOVE * 0.86, height.div(top)));
     return vec4(color, min(1, alpha).mul(fade).mul(smoothstep(ARC / 2, 1.5, abs(turn))));
