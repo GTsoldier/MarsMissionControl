@@ -1,24 +1,27 @@
-// The front of the dust storm (sim/storm.js): a curved wall of billowing dust, real geometry, so that hills stand in front of it
-// and it moves against them. Lit by the same sun and sky as everything else. Kept out of the ordinary fog: it has its own.
+// The front of the dust storm (sim/storm.js): a bank of dust with real depth. A curved sheet, real geometry, stands where the
+// front is, so that hills hide its foot and it moves against them; behind each of its points the line of sight goes on through
+// the dust, a step at a time, adding up what light comes back. So it has no surface: puffs melt into each other and let light
+// through, and a relief drawn on a sheet, which looked like rock, is gone. Kept out of the ordinary fog: it has its own.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, uniform, uv, texture, vec2, vec3, vec4, float, sin, cos, abs, smoothstep, mix, min, exp, normalize, varying, varyingProperty, cameraPosition, pow,
+  Fn, Loop, Break, If, uniform, uv, texture3D, vec3, vec4, float, sin, cos, abs, max, smoothstep, mix, min, exp, normalize, varying, varyingProperty, cameraPosition, pow,
 } from 'three/tsl';
 import { STORM_FROM, STORM_HEIGHT } from '../sim/storm.js';
 import { N } from './billows.js';
 
 const ARC = 3.9; // radians of horizon it takes
-const TILE = 4600, BULGE = 1500; // metres: size of the pattern, how far the puffs stick out
+const TILE = 5200; // metres: the block of puffs
 const DEEP = 500; // metres below the rover: its foot is behind the hills
+const ABOVE = 1.35; // height of the sheet over the average height of the dust: room for the tallest puffs
+const STEPS = 14, STEP = 120; // metres into the dust
 
 /** The pattern arrives a moment later: until then the wall is not drawn. */
 function billowTexture(ready) {
-  const t = new THREE.DataTexture(new Uint8Array(N * N * 4), N, N, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.magFilter = THREE.LinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 4;
+  const t = new THREE.Data3DTexture(new Uint8Array(N ** 3 * 2), N, N, N);
+  t.format = THREE.RGFormat;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.unpackAlignment = 1;
   const worker = new Worker(new URL('./billowsWorker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => { t.image.data = data; t.needsUpdate = true; ready(); worker.terminate(); };
   worker.onerror = (err) => console.warn('the storm has no wall', err.message);
@@ -32,54 +35,67 @@ export function createStormWall({ sky, radiance }) {
   const bearing = Math.atan2(STORM_FROM.x, STORM_FROM.z);
 
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, fog: false, side: THREE.DoubleSide });
-  const v = varying(uv().y), turn = varying(uv().x.sub(0.5).mul(ARC));
-  const place = varyingProperty('vec2', 'stormPlace'), top = varyingProperty('float', 'stormTop');
+  const turn = varying(uv().x.sub(0.5).mul(ARC));
+  const height = varyingProperty('float', 'stormHeight'), top = varyingProperty('float', 'stormTop'), leaning = varyingProperty('float', 'stormLean');
   m.positionNode = Fn(() => {
-    const { x, y } = uv(), a = x.sub(0.5).mul(ARC), across = a.mul(distance);
-    // Its crest: two waves of the same pattern, very large.
-    const crest = texture(map, vec2(across.div(TILE * 3.1).add(0.37), 0.21)).level(3).r.add(texture(map, vec2(across.div(TILE * 1.2), 0.67)).level(3).r.mul(0.5));
-    // Far away only its longest waves are left, on a higher bank: ragged tips behind the hills would look like bushes.
-    top.assign(mix(crest.mul(0.8).add(0.4), crest.mul(0.28).add(1.75), far).mul(STORM_HEIGHT).mul(smoothstep(ARC / 2, 0.75, abs(a)))); // it sinks below the horizon at both ends
-    const h = y.mul(top.add(DEEP)).sub(DEEP);
-    place.assign(vec2(across, h.sub(clock.mul(14))).div(far.mul(2.4).add(1).mul(TILE)));
-    const puff = texture(map, place).level(1).r.sub(0.45).mul(BULGE);
-    const back = y.mul(0.25).add(pow(y, 5).mul(0.9)).mul(STORM_HEIGHT);
-    const r = distance.mul(smoothstep(0.5, 1.95, abs(a)).mul(0.55).add(1)).add(back).sub(puff.mul(min(1, distance.div(5000)))).max(80);
-    const angle = a.add(bearing);
+    const { x, y } = uv(), a = x.sub(0.5).mul(ARC);
+    top.assign(float(STORM_HEIGHT).mul(mix(1.12, 1.85, far)).mul(smoothstep(ARC / 2, 0.75, abs(a)))); // it sinks below the horizon at both ends
+    const h = y.mul(top.mul(ABOVE).add(DEEP)).sub(DEEP);
+    const back = max(h, 0).mul(0.3); // leans away
+    const r = distance.mul(smoothstep(0.5, 1.95, abs(a)).mul(0.55).add(1)).add(back).max(80), angle = a.add(bearing);
+    height.assign(h);
+    leaning.assign(back);
     return anchor.add(vec3(sin(angle).mul(r), h, cos(angle).mul(r)));
   })();
 
-  const dir = vec3(sin(turn.add(bearing)), 0, cos(turn.add(bearing))), side = vec3(cos(turn.add(bearing)), 0, sin(turn.add(bearing)).negate());
-  const surface = Fn(() => {
-    const big = texture(map, place).toVar(), mid = texture(map, place.mul(2.7).sub(vec2(0.13, clock.mul(0.004)))).toVar(), small = texture(map, place.mul(9.1).add(vec2(0.4, clock.mul(-0.011)))).toVar();
-    const close = smoothstep(30000, 5000, distance);
-    const calm = float(1).sub(far.mul(0.72)); // the air in between takes the detail away
-    const slope = big.gb.sub(0.5).mul(1.7).add(mid.gb.sub(0.5).mul(0.75)).add(small.gb.sub(0.5).mul(close).mul(0.4)).toVar();
-    slope.mulAssign(calm);
-    const n = normalize(side.mul(slope.x).add(vec3(0, 1, 0).mul(slope.y.add(v.mul(0.55)))).sub(dir.mul(0.85)));
-    const folds = big.a.mul(mid.a.mul(0.45).add(0.6)).mul(mix(1, small.a.mul(0.25).add(0.8), close)).clamp(0, 1).toVar();
-    folds.assign(mix(float(0.8), folds, calm));
-    const { sunDirection, hazeColor } = sky;
+  const angle = turn.add(bearing), dir = vec3(sin(angle), 0, cos(angle)), side = vec3(cos(angle), 0, sin(angle).negate());
+  const spread = far.mul(2.2).add(1); // far away only its longest waves are left
+  const reach = spread.mul(TILE), pitch = far.mul(1.6).add(1).mul(STEP);
+  /** Thickness of the dust, 0..1, at a point of the bank: metres across, up and inwards. */
+  const thickness = (p, fine) => {
+    const flow = p.sub(vec3(0, clock.mul(15), clock.mul(-11))); // it boils upwards and rolls over
+    const q = flow.div(reach), large = texture3D(map, q, 0).r;
+    const small = fine ? texture3D(map, flow.div(reach.mul(0.27)).add(vec3(0.3, clock.mul(0.006), 0.1)), 0).g : float(0.3);
+    const wisps = fine ? texture3D(map, flow.div(reach.mul(0.083)).add(vec3(0.7, clock.mul(-0.012), 0.4)), 0).g : float(0.3);
+    const up = p.y.div(top);
+    // Thin at the front and toward the crest, solid inside and near the ground.
+    const body = large.mul(1.3).add(0.05).add(small.sub(0.3).mul(mix(0.5, 0.3, far))).add(wisps.sub(0.3).mul(mix(0.2, 0.07, far))).add(p.z.div(pitch.mul(STEPS)).mul(0.62)).add(smoothstep(0.35, 0, up).mul(0.18)).sub(smoothstep(0.4, 1.15, up).mul(1.45));
+    return smoothstep(0.38, 0.84, body);
+  };
 
-    const facing = n.dot(sunDirection).add(0.55).div(1.55).max(0).pow(1.3);
-    // Dust passes light on: the edges glow when the sun is behind.
-    const eye = normalize(cameraPosition.sub(anchor.add(dir.mul(distance)).add(vec3(0, v.mul(top), 0)))).negate();
-    const through = pow(eye.dot(sunDirection).max(0), 5).mul(smoothstep(0.55, 1, v)).mul(0.5);
-    const dust = mix(vec3(0.4, 0.2, 0.1), vec3(0.72, 0.45, 0.26), smoothstep(0.02, 0.75, v).mul(folds.mul(0.6).add(0.4)));
-    const sky1 = hazeColor(vec3(dir.x, 0.35, dir.z));
-    const lit = dust.mul(radiance.mul(vec3(1, 0.84, 0.68)).mul(facing.mul(folds.mul(0.8).add(0.2)).mul(0.36).add(through))).add(dust.mul(sky1).mul(n.y.mul(0.3).add(0.62)).mul(folds.mul(0.75).add(0.25)));
-    // Air in between, and loose dust along the foot.
-    const air = float(1).sub(exp(distance.div(-70000)));
-    const foot = exp(v.mul(top).div(-300)).mul(0.55);
-    const color = mix(lit, sky1, air.mul(0.75)), out = mix(color, lit.mul(0.6).add(dust.mul(sky1).mul(0.35)), foot);
-    const rag = float(1).sub(far.mul(0.75));
-    const edge = smoothstep(0, mix(0.2, 0.34, far), float(1).sub(v).add(mid.r.sub(0.5).mul(0.2).add(small.r.sub(0.5).mul(0.08)).mul(rag)));
-    return vec4(out, edge.mul(fade).mul(smoothstep(ARC / 2, 1.5, abs(turn))));
+  const surface = Fn(() => {
+    const { sunDirection, hazeColor } = sky;
+    const eye = normalize(anchor.add(dir.mul(distance.add(leaning))).add(vec3(0, height, 0)).sub(cameraPosition));
+    const way = vec3(eye.dot(side), eye.y, eye.dot(dir).max(0.3)), sun = vec3(sunDirection.dot(side), sunDirection.y.max(0.12), sunDirection.dot(dir));
+    const p = vec3(turn.mul(distance), height, 0).toVar(), thin = float(1).toVar(), light = vec3(0).toVar();
+    const sky1 = hazeColor(vec3(dir.x, 0.35, dir.z)).toVar();
+    // Dust sends light on mostly forwards: with the sun behind it, the thin edges glow.
+    const ahead = pow(eye.dot(sunDirection).max(0), 6).mul(1.1).add(0.3), warm = radiance.mul(vec3(1, 0.84, 0.68)).toVar();
+    Loop(STEPS, () => {
+      const dense = thickness(p, true).toVar();
+      If(dense.greaterThan(0.004), () => {
+        const shade = exp(thickness(p.add(sun.mul(pitch.mul(1.7))), true).add(thickness(p.add(sun.mul(pitch.mul(4.5))), false)).mul(-1.25)).toVar(), up = p.y.div(top).clamp(0, 1);
+        const dust = mix(vec3(0.3, 0.135, 0.062), vec3(0.6, 0.35, 0.19), up.mul(0.6).add(shade.mul(0.4)));
+        const lit = dust.mul(warm.mul(shade).mul(ahead).add(sky1.mul(shade.mul(0.62).add(up.mul(0.16)).add(0.17))));
+        const kept = exp(dense.mul(-0.85));
+        light.addAssign(lit.mul(thin).mul(kept.oneMinus()));
+        thin.mulAssign(kept);
+      });
+      If(thin.lessThan(0.02), () => { Break(); });
+      p.addAssign(way.mul(pitch));
+    });
+    const solid = thin.oneMinus(), color = light.div(max(solid, 0.001)).toVar();
+    // Air in between, and loose dust running ahead along the ground.
+    const air = float(1).sub(exp(distance.div(-52000))), foot = exp(max(height, 0).div(-260)).mul(0.6);
+    color.assign(mix(color, sky1.mul(vec3(0.66, 0.5, 0.38)), foot));
+    color.assign(mix(color, sky1, air.mul(0.8)));
+    const alpha = smoothstep(0, 0.94, max(solid, foot.mul(1.4))).mul(smoothstep(ABOVE, ABOVE * 0.86, height.div(top)));
+    return vec4(color, min(1, alpha).mul(fade).mul(smoothstep(ARC / 2, 1.5, abs(turn))));
   })();
   m.colorNode = surface.rgb;
   m.opacityNode = surface.a;
 
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 560, 110), m);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 160, 24), m);
   mesh.name = 'storm-wall';
   mesh.frustumCulled = false;
   mesh.visible = false;

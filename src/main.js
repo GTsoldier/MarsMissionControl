@@ -32,6 +32,7 @@ import { Session } from './game/session.js';
 import { createPlanOverlay } from './scene/planOverlay.js';
 import { loading, loaded } from './core/loading.js';
 import { pickGround } from './core/pickGround.js';
+import { applyStyle } from './ui/style.js';
 import { mountInterface } from './ui/App.jsx';
 import { Sound } from './audio/sound.js';
 import { createPipeline } from './post/pipeline.js';
@@ -164,6 +165,7 @@ const viewOf = (known) => {
 };
 const world = { field, rocks, orbit: viewOf(new Knowledge(field, rocks)), truth: viewOf(new Knowledge(field, rocks)) };
 const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, route, pilot: () => createPilot({ field, rocks, knowledge }), findGoal: (from, visited, stage) => searchGoal(world, from, visited, stage) });
+applyStyle();
 const session = new Session({ mission, sim, clock, explorer, field });
 const overlay = createPlanOverlay({ field, rover, mission, camera, dom: renderer.domElement });
 scene.add(overlay.group);
@@ -234,7 +236,7 @@ function advance(dt) {
   updateRover(rover, sim, work);
   explorer.update(dt);
   overlay.update(dt, session.overlay, session.away);
-  hazards.update(dt, session.overlay && session.hazards && mission.phase === 'plan');
+  hazards.update(dt, session.overlay && (session.driving ? session.hazardsAhead : session.hazards && mission.phase === 'plan'));
   moveStorm(dt);
   moveSun(mission.hour);
   cameras.tick();
@@ -334,6 +336,8 @@ const pacer = capture || perf || params.get('fps') === '0' ? null : createFrameP
 const adaptive = fixedSize || perf || params.get('adaptive') === '0' ? null : createAdaptiveResolution(renderer);
 let frames = 0, lastTime = 0;
 renderer.setAnimationLoop((time) => {
+  if (pacer) pacer.calm = session.away && mission.phase === 'run' && !session.paused;
+  clock.budget = pacer?.calm && !pacer.full ? 34 : 11;
   if (pacer && !pacer.tick(time, moving)) return;
   advance((time - lastTime) / 1000);
   lastTime = time;

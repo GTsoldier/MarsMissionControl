@@ -1,9 +1,8 @@
 // Panels of the other phases: briefing, signal travelling, execution, report, free driving.
 import { useState } from 'react';
-import { TIME_SCALES } from '../sim/clock.js';
 import { airTemperature, clockText } from '../sim/sol.js';
 import { SAFE_LEVEL, level } from '../sim/systems.js';
-import { BRIEFINGS, FAILURES, NOTES, commandName, hours, meters, num, orders } from './format.js';
+import { AT_THE_WHEEL, BRIEFINGS, FAILURES, NOTES, WHEEL_FAILURES, commandName, hours, meters, num, orders } from './format.js';
 import { HowTo } from './Menu.jsx';
 import { FilmRoll } from './Photos.jsx';
 import { Rows } from './Planner.jsx';
@@ -15,17 +14,17 @@ export function Briefing({ mission, session }) {
       <section className="card panel">
         <span className="caption">{def.number ? `Mission ${def.number} · ` : ''}{def.name}</span>
         <h1>{def.endless ? `First target ${meters(mission.goalDistance)} away` : def.goal}</h1>
-        {BRIEFINGS[mission.id].map((text) => <p key={text}>{text}</p>)}
+        {(session.manual ? AT_THE_WHEEL : BRIEFINGS)[mission.id].map((text) => <p key={text}>{text}</p>)}
         {session.remote && <p className="note">Real operations: once your orders leave, you will not see the rover until its data reaches Earth.</p>}
         {def.stars && <ul className="goals">{def.stars.map((s) => <li key={s.text}><b aria-hidden="true">★</b>{s.text}</li>)}</ul>}
         <div className="actions">
-          <button className="primary" onClick={() => mission.openPlanning()}>Prepare the plan</button>
+          <button className="primary" onClick={() => mission.openPlanning()}>{session.manual ? 'Take the wheel' : 'Prepare the plan'}</button>
           <button onClick={() => setHelp(true)}>How to play</button>
           <button onClick={() => mission.openMenu()}>Menu</button>
         </div>
-        {!session.remote && <div className="actions"><button onClick={() => session.startFree()}>Try driving it first</button></div>}
+        {session.canDrive && <div className="actions"><button onClick={() => session.startFree()}>Try driving it first</button></div>}
       </section>
-      {help && <HowTo onClose={() => setHelp(false)} />}
+      {help && <HowTo manual={session.manual} onClose={() => setHelp(false)} />}
     </>
   );
 }
@@ -58,16 +57,16 @@ export function Resting({ mission }) {
   );
 }
 
-const ACTIVITIES = { heat: 'Heating the motors', wait: 'Sleeping and recharging', photo: 'Taking photos', relay: 'Sending data to the orbiter', sample: 'The arm is working on the rock' };
+export const ACTIVITIES = { heat: 'Heating the motors', wait: 'Sleeping and recharging', photo: 'Taking photos', relay: 'Sending data to the orbiter', sample: 'The arm is working on the rock' };
 
-const TimeScale = ({ session }) => (
+export const TimeScale = ({ session }) => (
   <div className="segments">
-    {TIME_SCALES.map((s) => <button key={s} className={s === session.clock.scale ? 'on' : ''} onClick={() => { session.clock.scale = s; session.mission.emit(); }}>×{s}</button>)}
+    {session.clock.scales.map((s) => <button key={s} className={s === session.clock.scale ? 'on' : ''} onClick={() => session.setTime(s)}>×{s}</button>)}
   </div>
 );
 
 /** Real operations: the rover is at work and nobody knows how it is going. Only the clock and the plan are known. */
-export function OutOfSight({ mission }) {
+export function OutOfSight({ mission, session }) {
   const { systems, forecast: f, commands } = mission, { hour } = systems;
   const now = f.results.findIndex((r) => !r.skipped && hour < r.to), next = systems.passes.find((p) => p.end > hour);
   return (
@@ -81,6 +80,8 @@ export function OutOfSight({ mission }) {
         ['Next orbiter', next ? `${next.name} ${clockText(next.start)}` : 'None today'],
       ]} />
       <p className="note"><span className="swatch planned" /> The see-through rover stands where the plan expects it to be, not where it is.</p>
+      <span className="caption">Speed of time <kbd>+</kbd> <kbd>−</kbd></span>
+      <TimeScale session={session} />
     </section>
   );
 }
@@ -112,7 +113,7 @@ function Onward({ mission, next }) {
     <div className="actions">
       {r.complete || r.loss
         ? <button className="primary" onClick={() => mission.finish()}>End mission</button>
-        : <button className="primary" onClick={() => mission.openPlanning()}>{r.reached && def.endless ? `New target, sol ${next}` : `Plan sol ${next}`}</button>}
+        : <button className="primary" onClick={() => mission.openPlanning()}>{r.reached && def.endless ? `New target, sol ${next}` : `${r.manual ? 'Drive on' : 'Plan'}, sol ${next}`.replace('Plan, sol', 'Plan sol')}</button>}
     </div>
   );
 }
@@ -125,7 +126,7 @@ function sampleNews(mission, r) {
   if (r.loss === 'storm') return ['The data did not arrive in time', `${r.waiting ? 'The sample is on board, but ' : ''}${r.safe ? 'the next sol is lost to safe mode, and then ' : ''}the storm cuts off communications.`.replace(/^./, (c) => c.toUpperCase())];
   if (r.waiting) return ['Sample collected', 'Its data is still on board, behind the photos taken earlier. Use “Send data” at every pass.'];
   if (refused) return ['The sample failed', `${NOTES[refused.note][0].toUpperCase()}${NOTES[refused.note].slice(1)}. The arm needs the rock less than 2 m away, on nearly level ground.`];
-  return r.reached ? ['The rover is next to the rock', 'Now the arm can get to work: add “Sample”, then “Send data”.'] : null;
+  return r.reached ? ['The rover is next to the rock', `Now the arm can get to work: ${r.manual ? 'use' : 'add'} “Sample”, then “Send data”.`] : null;
 }
 
 export function Report({ mission, session }) {
@@ -141,12 +142,12 @@ export function Report({ mission, session }) {
     );
   }
   const next = mission.sol + (r.safe ? 2 : 1);
-  const f = r.failure ? FAILURES[r.failure.reason] : r.reached ? null : r.stuck ? FAILURES.stuck : r.miss > 3 ? FAILURES.astray : null;
+  const f = r.failure ? (r.manual && WHEEL_FAILURES[r.failure.reason]) || FAILURES[r.failure.reason] : r.reached ? null : r.stuck ? FAILURES.stuck : r.miss > 3 && !r.manual ? FAILURES.astray : null;
   const { def } = mission, news = sampleNews(mission, r), tone = r.lost || r.loss ? 'bad' : news ? (r.complete || r.waiting || !r.entries.some((e) => e.type === 'sample' && e.note) ? 'good' : 'warn') : r.reached ? 'good' : f ? 'warn' : '';
-  const title = news ? news[0] : r.complete && def.photo ? 'The panorama has reached Earth' : r.reached ? `Target reached on sol ${r.sol}` : f ? f.title : 'Plan completed';
+  const title = news ? news[0] : r.complete && def.photo ? 'The panorama has reached Earth' : r.reached ? `Target reached on sol ${r.sol}` : f ? f.title : r.manual ? 'Rover parked for the night' : 'Plan completed';
   const text = news ? news[1] : r.lost ? (def.forgiving ? 'A real mission would end here. In this practice run, the rover goes back to where it was in the morning.' : f.advice)
     : r.complete ? (def.photo ? 'It is the first color panorama of the mission. Objective complete.' : 'The rover is on top, against the sky.')
-    : r.waiting ? 'The panorama is still on board: add “Send data” to the next plan.'
+    : r.waiting ? r.manual ? 'The panorama is still on board: send it when the next orbiter passes.' : 'The panorama is still on board: add “Send data” to the next plan.'
     : r.reached ? (def.endless ? 'The rover is next to the boulder. You can aim for the next one, farther away.' : 'The rover is in the right place. Now take a panorama from here and send it.')
       : `${f ? `${f.advice} ` : ''}The target is ${meters(r.away)} away.`;
   const status = { done: 'done', failed: 'interrupted', pending: 'not run', running: 'interrupted' };
@@ -159,21 +160,21 @@ export function Report({ mission, session }) {
       {r.safe && <p className="callout">Battery at {num(r.dusk * 100)}% at the end of the day: the rover is in <b>safe mode</b>. Sol {r.sol + 1} is lost to recharging.</p>}
       {r.worn > 0.05 && <p className="callout">The wheels hit sharp rocks: wear is now {num(r.wear * 100)}%. The rover is {num(r.wear * 50)}% slower, for good.</p>}
       <table>
-        <thead><tr><th /><th>Forecast</th><th>Actual</th></tr></thead>
+        {!r.manual && <thead><tr><th /><th>Forecast</th><th>Actual</th></tr></thead>}
         <tbody>
-          <tr><td>Distance</td><td>{meters(r.planned.travelled)}</td><td>{meters(r.travelled)}</td></tr>
-          <tr><td>Duration</td><td>{hours(r.planned.duration)}</td><td>{hours(r.duration)}</td></tr>
-          <tr><td>Battery at end of sol</td><td>{num(r.plannedDusk * 100)}%</td><td>{num(r.dusk * 100)}%</td></tr>
-          <tr><td>Maximum tilt</td><td>{num(r.planned.maxTilt)}°</td><td>{num(r.maxTilt)}°</td></tr>
-          {(r.worn > 0.005 || r.plannedWear > 0.005) && <tr><td>Wheel wear</td><td>{num(r.plannedWear * 100)}%</td><td>{num(r.worn * 100)}%</td></tr>}
-          <tr><td>Maximum slip</td><td>{num(r.planned.maxSlip * 100)}%</td><td>{num(r.maxSlip * 100)}%</td></tr>
+          <tr><td>Distance</td>{!r.manual && <td>{meters(r.planned.travelled)}</td>}<td>{meters(r.travelled)}</td></tr>
+          <tr><td>Duration</td>{!r.manual && <td>{hours(r.planned.duration)}</td>}<td>{hours(r.duration)}</td></tr>
+          <tr><td>Battery at end of sol</td>{!r.manual && <td>{num(r.plannedDusk * 100)}%</td>}<td>{num(r.dusk * 100)}%</td></tr>
+          <tr><td>Maximum tilt</td>{!r.manual && <td>{num(r.planned.maxTilt)}°</td>}<td>{num(r.maxTilt)}°</td></tr>
+          {(r.worn > 0.005 || r.plannedWear > 0.005) && <tr><td>Wheel wear</td>{!r.manual && <td>{num(r.plannedWear * 100)}%</td>}<td>{num(r.worn * 100)}%</td></tr>}
+          <tr><td>Maximum slip</td>{!r.manual && <td>{num(r.planned.maxSlip * 100)}%</td>}<td>{num(r.maxSlip * 100)}%</td></tr>
         </tbody>
       </table>
       <ul className="log">
         {r.entries.map((e, i) => <li key={e.id} className={e.status}><b>{i + 1}</b><span>{commandName(e)}</span><i>{NOTES[e.note] ?? status[e.status]}</i></li>)}
       </ul>
       {r.aboard > 0 && <p className="warn">{def.sample ? 'Files' : 'Photos'} still on board: {r.aboard}.{r.loss || r.complete ? '' : ' The next “Send data” will send them.'}</p>}
-      <p className="note"><span className="swatch planned" /> forecast <span className="swatch driven" /> actual · it stopped {meters(r.miss)} from the expected point</p>
+      {!r.manual && <p className="note"><span className="swatch planned" /> forecast <span className="swatch driven" /> actual · it stopped {meters(r.miss)} from the expected point</p>}
       <Onward mission={mission} next={next} />
     </section>
   );

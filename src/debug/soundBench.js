@@ -4,9 +4,9 @@ import { createMaster, cueLevel } from '../audio/sound.js';
 import { createVoices } from '../audio/voices.js';
 import { createCues } from '../audio/cues.js';
 
-const quiet = { near: 0.6, distance: 7, pan: 0, drive: 0, pace: 0.86, load: 0, slip: 0, sand: 0.3, servo: 0, drill: 0, radio: 0, storm: 0, inside: 0, height: 0, night: 0 };
+const quiet = { near: 0.6, distance: 7, pan: 0, drive: 0, pace: 0.86, load: 0, slip: 0, sand: 0.3, servo: 0, drill: 0, radio: 0, storm: 0, inside: 0, away: false, night: 0 };
 export const SCENES = {
-  plan: {}, menu: { night: 1 }, drive: { drive: 0.5 }, blind: { drive: 1 }, wheel: { drive: 0.5, near: 0.88, distance: 2.6 }, aerial: { drive: 0.5, near: 0.12, distance: 32 },
+  plan: {}, orders: { away: true }, menu: { night: 1 }, drive: { drive: 0.5 }, blind: { drive: 1 }, wheel: { drive: 0.5, near: 0.88, distance: 2.6 }, aerial: { drive: 0.5, near: 0.12, distance: 32 },
   sand: { drive: 0.5, sand: 1, slip: 0.6 }, climb: { drive: 0.5, load: 0.7 }, arm: { servo: 1, near: 0.75, distance: 5 }, drill: { drill: 1, near: 0.85, distance: 2.7 },
   radio: { radio: 1 }, stormFar: { storm: 0.4 }, stormNear: { storm: 1 }, inside: { storm: 1, inside: 1 }, all: { drive: 1, load: 1, slip: 1, near: 1, distance: 1, storm: 1 },
 };
@@ -35,7 +35,7 @@ export async function levels(names = [...Object.keys(SCENES), ...CUES]) {
       peak = Math.max(peak, Math.abs(d[i])); jump = Math.max(jump, Math.abs(d[i] - d[i - 1]));
       if (Math.abs(d[i]) > 1e-4 || SCENES[name]) { sum += d[i] * d[i]; n++; if (d[i] * d[i - 1] < 0) cross++; }
     }
-    out[name] = { rms: db(Math.sqrt(sum / n)), peak: db(peak), hz: Math.round((cross / 2 / n) * 44100), jump: +jump.toFixed(3) };
+    out[name] = { rms: db(Math.sqrt(sum / n)), peak: db(peak), hz: Math.round((cross / 2 / n) * 44100), jump: +jump.toFixed(3), crest: +(db(peak) - db(Math.sqrt(sum / n))).toFixed(1) };
   }
   return out;
 }

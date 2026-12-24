@@ -44,6 +44,19 @@ export const BRIEFINGS = {
   storm: ['A dust storm is coming from the north. The last orbiter passes at 14:20 on sol 3: after that, no one can receive the data.', 'The arm only works right next to the rock. A long drive and a sample in the same sol drain the battery.', 'You lose if the data does not reach Earth in time, or if the rover gets stuck or rolls over.'],
   explore: ['One boulder after another, farther and farther away, on ground no one has ever seen up close. It ends only if the rover rolls over.'],
 };
+/** The same missions, for who drives them. */
+export const AT_THE_WHEEL = {
+  first: ['The rover has just landed on Mars. Drive it to the boulder, take a panorama and send it to Earth.', 'Go around the rocks: sharp ones wear down the wheels. You are allowed to make mistakes here: this is a practice run.'],
+  crest: ['The straight way crosses dark, soft sand. Look at the ground ahead and pick your line up to the ridge.', 'You lose if the rover gets stuck, rolls over or enters safe mode: keep an eye on the battery.'],
+  storm: ['A dust storm is coming from the north. The last orbiter passes at 14:20 on sol 3: after that, no one can receive the data.', 'Park with the boulder right in front of the rover. A long drive and a sample in the same sol drain the battery.', 'You lose if the data does not reach Earth in time, or if the rover gets stuck or rolls over.'],
+  explore: ['One boulder after another, farther and farther away. Pick your own way there. It ends only if the rover rolls over.'],
+};
+/** Failures that read differently at the wheel. */
+export const WHEEL_FAILURES = {
+  power: { title: 'Battery empty: the rover stopped', advice: 'Driving uses more power than comes in. Stop earlier, or rest to recharge.' },
+  time: { title: 'The sol is over', advice: 'At 17:00 the rover shuts down for the night. Pick up from where it stopped.' },
+  stuck: { title: 'Stuck in the sand', advice: 'The wheels dug themselves in. On dark sand, back out as soon as they start to slip.' },
+};
 /** Why a mission is lost. */
 export const LOSSES = {
   rolled: { title: 'Rover rolled over: mission lost', advice: 'It tips over on side slopes steeper than 30°, and it cannot be set upright from Earth.' },

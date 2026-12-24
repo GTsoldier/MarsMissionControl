@@ -3,6 +3,7 @@
 // No rendering and no DOM: the interface subscribes and calls the methods, the scene reads the state.
 import { MISSIONS, SOFT_SAND, lossOf, remember, starsOf } from './missions.js';
 import { Sequencer } from '../sim/commands.js';
+import { HandDrive } from '../sim/handDrive.js';
 import { DAY_START, DAY_END } from '../sim/sol.js';
 import { stormAt } from '../sim/storm.js';
 import { SAFE_LEVEL, createSystems, level, newSol, sleepUntil } from '../sim/systems.js';
@@ -37,6 +38,8 @@ export class Mission {
     this.site = { x: position.x, z: position.z, heading }; // landing site
     this.landing = this.site;
     this.id = 'first';
+    this.manual = false; // the player drives: no plan and no light delay, each sol is spent at the wheel (handDrive.js)
+    this.hand = () => ({}); // (set later, needs the keys) what the driver wants
     this.nextId = 1;
     this.start();
     this.phase = 'menu';
@@ -263,6 +266,7 @@ export class Mission {
   plan() {
     this.seek(true);
     this.sequencer = null;
+    if (this.manual) { this.commands = []; this.replan(); this.execute(); return; }
     this.phase = 'plan';
     this.left = this.sol === 1 ? FIRST_PLAN_TIME : PLAN_TIME;
     this.clearPlan();
@@ -311,10 +315,12 @@ export class Mission {
   execute() {
     this.phase = 'run';
     this.before = { ...this.sim.state.position, heading: this.sim.state.heading, level: level(this.systems), wear: this.systems.wear };
-    this.sequencer = new Sequencer(this.sim, this.rocks, this.commands, this.systems, {
+    const options = {
       route: this.pilot(), shoot: (kind) => this.cameras?.shoot(kind, { sol: this.sol, hour: this.systems.hour, sight: this.storm?.sight }),
       target: this.target,
-    });
+    };
+    this.sequencer = this.manual ? new HandDrive(this.sim, this.rocks, this.systems, () => this.hand(), options) : new Sequencer(this.sim, this.rocks, this.commands, this.systems, options);
+    this.commands = this.sequencer.commands;
     this.hazcams = [];
     this.clock.debt = 0;
     this.emit();
@@ -348,6 +354,26 @@ export class Mission {
   }
 
   step = () => this.sequencer?.step() ?? false;
+
+  /** At the wheel: a photo, a pass, the arm or a rest, now. */
+  order(command) {
+    if (this.phase === 'run' && this.manual && this.sequencer.order({ ...command, id: this.nextId++ })) this.emit();
+  }
+
+  /** At the wheel: enough for today. */
+  endSol() {
+    if (this.phase !== 'run' || !this.manual) return;
+    this.sequencer.stop();
+    this.emit();
+  }
+
+  /** How far the objective is: at the target, the picture or the sample on board, and on Earth. */
+  get objective() {
+    const { photo, sample } = this.def, { memory } = this.systems, wanted = (k) => k.kind === photo && Math.hypot(this.goal.x - k.x, this.goal.z - k.z) < GOAL_RADIUS;
+    const data = sample ? memory.find((k) => k.kind === 'sample') : memory.filter(wanted).sort((a, b) => b.sent - a.sent)[0];
+    const there = this.goalDistance < this.radius, have = !!data || !!this.systems.sampled;
+    return { there: there || have, have, sent: !!data && data.sent >= data.size };
+  }
 
   /** The window closed without a plan: the rover sits still for a sol. */
   miss() {
@@ -383,7 +409,8 @@ export class Mission {
       miss: Math.hypot(forecast.end.x - p.x, forecast.end.z - p.z), foreseen: !!forecast.problem,
       planned: { travelled: forecast.travelled, duration: forecast.duration, maxTilt: forecast.maxTilt, maxSlip: forecast.maxSlip },
       wear: systems.wear, worn: systems.wear - before.wear, plannedWear: forecast.wear - before.wear,
-      maxTilt: Math.max(0, ...q.log.map((l) => l.maxTilt)), maxSlip: Math.max(0, ...q.log.map((l) => l.maxSlip)),
+      maxTilt: Math.max(0, q.maxTilt ?? 0, ...q.log.map((l) => l.maxTilt)), maxSlip: Math.max(0, q.maxSlip ?? 0, ...q.log.map((l) => l.maxSlip)),
+      manual: this.manual,
       entries: this.commands.map((c, i) => ({ ...c, ...q.log[i] })),
       path: q.path, stuck: s.sink > 0.08,
       received, aboard: systems.memory.length, before: before.level, evening: this.evening, dusk, plannedDusk: forecast.dusk,

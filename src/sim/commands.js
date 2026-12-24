@@ -95,10 +95,12 @@ export class Sequencer {
     this.warm = false;
     this.shot = null;
     this.legs = null; // points of the route still to reach, autonomous drive only
-    if (this.index >= this.commands.length) { this.finish(); return; }
+    if (this.index >= this.commands.length) { this.ended(); return; }
     this.log[this.index].status = 'running';
     this.startHeading = this.sim.state.heading;
   }
+
+  ended() { this.finish(); }
 
   fail(reason) {
     this.failure = { index: this.index, reason };
@@ -115,6 +117,40 @@ export class Sequencer {
     this.path.push({ x: p.x, z: p.z });
   }
 
+  /** Seconds that pass in this step while the wheels are still: waits are shown faster. */
+  still(activity) {
+    this.activity = activity;
+    return this.sim.parked ? STEP * SPEEDUP[activity] : STEP;
+  }
+
+  /** Where the rover has gone, and how much it slips. Returns what it moved in this step. */
+  observe({ position, slip }) {
+    const dx = position.x - this.last.x, dz = position.z - this.last.z, tip = this.path[this.path.length - 1];
+    this.last = { x: position.x, z: position.z };
+    const moved = Math.hypot(position.x - tip.x, position.z - tip.z);
+    if (moved > 0.5) { this.path.push({ ...this.last }); this.travelled += moved; }
+    this.slip += (Math.min(slip, 1) - this.slip) * Math.min(1, STEP / 4);
+    return { dx, dz };
+  }
+
+  /** W for driving on this ground, on top of what the mode takes. */
+  effort(base, s) {
+    const { sim } = this;
+    let need = 0, rim = 0;
+    for (const w of sim.wheels) { need += w.soil.drag + (SINK_DRAG * w.sink) / sim.geo.radius; rim += w.omega * sim.geo.radius; }
+    return base + drivePower(need / 6 + Math.tan((s.pitch * Math.PI) / 180) * Math.sign(rim), rim / 6);
+  }
+
+  /** One step of physics, and the time and energy it takes. */
+  spend(dt, load) {
+    const { systems } = this;
+    this.sim.step();
+    pass(systems, dt, load, { heater: this.activity === 'heat', moving: this.activity === 'move' });
+    if (systems.hour - this.history[this.history.length - 1].hour > 0.05) this.history.push({ hour: systems.hour, level: level(systems) });
+    this.time += dt;
+    this.elapsed += dt;
+  }
+
   /** Runs one physics step. Returns false once the sequence is over. */
   step() {
     if (this.done) return false;
@@ -129,18 +165,12 @@ export class Sequencer {
     if (level(this.systems) < CUTOFF) { this.fail('power'); return false; }
 
     // Position as the rover believes it: wheel turns when blind, camera tracking otherwise.
-    const dx = s.position.x - this.last.x, dz = s.position.z - this.last.z;
-    this.last = { x: s.position.x, z: s.position.z };
+    const { dx, dz } = this.observe(s);
     if (command.type === 'drive' && command.mode === 'blind' && this.phase === 'go') {
       const rim = ((sim.wheels[1].omega + sim.wheels[4].omega) / 2) * sim.geo.radius * STEP * Math.cos((s.pitch * Math.PI) / 180);
       this.belief.x += Math.sin(s.heading) * rim;
       this.belief.z += Math.cos(s.heading) * rim;
     } else { this.belief.x += dx; this.belief.z += dz; }
-    const tip = this.path[this.path.length - 1];
-    const moved = Math.hypot(s.position.x - tip.x, s.position.z - tip.z);
-    if (moved > 0.5) { this.path.push({ ...this.last }); this.travelled += moved; }
-
-    this.slip += (Math.min(s.slip, 1) - this.slip) * Math.min(1, STEP / 4);
     log.maxTilt = Math.max(log.maxTilt, s.tilt);
     if (!sim.parked) log.maxSlip = Math.max(log.maxSlip, this.slip);
 
@@ -155,7 +185,7 @@ export class Sequencer {
     }
     if (systems.temperature >= (command.type === 'sample' ? SAMPLE.warm : WARM)) this.warm = true;
     let dt = STEP, load = LOADS.sleep;
-    const still = (activity) => { this.activity = activity; if (sim.parked) dt *= SPEEDUP[activity]; };
+    const still = (activity) => { dt = this.still(activity); };
     if ((moves || this.phase === 'cold') && !this.warm) {
       still('heat');
       load = LOADS.heat;
@@ -219,16 +249,9 @@ export class Sequencer {
     if (this.done) return false;
     if (moves && this.warm) {
       this.activity = 'move';
-      load = LOADS[command.mode ?? 'turn'];
-      let need = 0, rim = 0;
-      for (const w of sim.wheels) { need += w.soil.drag + (SINK_DRAG * w.sink) / sim.geo.radius; rim += w.omega * sim.geo.radius; }
-      load += drivePower(need / 6 + Math.tan((s.pitch * Math.PI) / 180) * Math.sign(rim), rim / 6);
+      load = this.effort(LOADS[command.mode ?? 'turn'], s);
     }
-    sim.step();
-    pass(systems, dt, load, { heater: this.activity === 'heat', moving: this.activity === 'move' });
-    if (systems.hour - this.history[this.history.length - 1].hour > 0.05) this.history.push({ hour: systems.hour, level: level(systems) });
-    this.time += dt;
-    this.elapsed += dt;
+    this.spend(dt, load);
     log.duration = this.elapsed;
     return true;
   }

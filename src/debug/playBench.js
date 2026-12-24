@@ -1,5 +1,6 @@
 // Plays the mission as a person would, through the same calls as the interface. From the console:
 //   const g = await import('/src/debug/playBench.js'); await g.firstSol(__mmc); g.choose(__mmc, 'straight'); await g.run(__mmc)
+import { armStops, reachRock } from '../sim/arm.js';
 /** Advances the game to a phase, faster than real time; then freezes it. */
 export async function until(mmc, phase, { dt = 0.05, limit = 20000 } = {}) {
   const { mission, session } = mmc;
@@ -112,4 +113,58 @@ export async function firstSol(mmc) {
   mmc.mission.openPlanning();
   await until(mmc, 'plan');
   return { plan, report, goal: +mmc.mission.goalDistance.toFixed(0), trap: mmc.mission.goal.trap };
+}
+
+/**
+ * A whole mission at the wheel, with the keys a person would hold: along the way of the orbital map ('safe') or straight.
+ * reach: metres driven each sol at most; orders: commands given at the end of each sol's drive.
+ */
+export async function wheel(mmc, id, { how = 'safe', reach = [100], orders = [[]], sols = 5, dt = 0.05 } = {}) {
+  const { mission, session, sim } = mmc, log = [], wait = () => new Promise((done) => { setTimeout(done); });
+  delete session.update;
+  if (mission.phase !== 'menu') mission.openMenu();
+  session.setMode('drive');
+  mission.begin(id);
+  await mission.survey.shot.ready;
+  const keys = (...codes) => { session.free.held.clear(); codes.forEach((k) => session.free.held.add(k)); };
+  let frames = 0;
+  const step = async () => { mmc.advance(dt); if (++frames % 20 === 0) await wait(); };
+  for (let i = 0; i < sols; i++) {
+    mission.openPlanning();
+    while (mission.phase !== 'run') await step();
+    const last = (list) => list[i] ?? list.at(-1), q = mission.sequencer, goal = mission.goal, arrived = () => (mission.target ? !armStops(reachRock(mission.rocks, mission.target, sim.state.position.x, sim.state.position.z, sim.state.heading), sim.state.tilt, mission.systems) : mission.goalDistance < mission.radius * 0.5), way = how === 'safe' ? [...mission.route(sim.state.position, goal).points] : [goal];
+    if (mission.target) way.push(mission.target);
+    let since = 0;
+    while (mission.phase === 'run' && !q.done && !arrived() && q.travelled < last(reach) && since++ < 60000) {
+      const { position: p, heading } = sim.state, to = way[0];
+      if (way.length > 1 && Math.hypot(to.x - p.x, to.z - p.z) < 2) { way.shift(); continue; }
+      const err = Math.atan2(Math.sin(Math.atan2(to.x - p.x, to.z - p.z) - heading), Math.cos(Math.atan2(to.x - p.x, to.z - p.z) - heading));
+      if (sim.stuckFor > 30) { // backs out, as the panel says
+        const from = q.travelled, hour = mission.systems.hour;
+        keys('KeyS');
+        while (mission.phase === 'run' && !q.done && q.travelled < from + 5 && mission.systems.hour < hour + 0.5) await step();
+        log.push(`in the sand at ${from.toFixed(0)} m: ${q.travelled > from + 4 ? 'out' : 'still there'}`);
+        since += 600;
+        if (log.length > 12) break;
+        continue;
+      }
+      const side = err > 0.06 ? ['KeyA'] : err < -0.06 ? ['KeyD'] : [];
+      keys(...(Math.abs(err) > 0.7 ? [] : ['KeyW']), ...side);
+      await step();
+    }
+    keys();
+    for (let k = 0; k < 30; k++) await step();
+    for (const order of last(orders)) {
+      const before = q.commands.length;
+      mission.order(order);
+      if (q.commands.length === before) log.push(`refused ${order.type}`);
+      while (q.current && mission.phase === 'run') await step();
+    }
+    mission.endSol();
+    while (mission.phase !== 'report') await step();
+    const r = mission.report;
+    log.push({ at: +q.travelled.toFixed(0), sol: r.sol, failure: r.failure?.reason ?? null, travelled: +r.travelled.toFixed(1), left: +mission.goalDistance.toFixed(1), finish: +q.history.at(-1).hour.toFixed(2), dusk: +r.dusk.toFixed(2), wear: +r.wear.toFixed(3), tilt: +r.maxTilt.toFixed(0), photos: r.received.map((p) => p.kind).join(' '), notes: r.entries.map((e) => `${e.type}:${e.note ?? 'ok'}`).join(' '), complete: r.complete, loss: r.loss });
+    if (r.complete || r.loss) { mission.finish(); break; }
+  }
+  return { log, outcome: mission.outcome && { stars: mission.outcome.stars, loss: mission.outcome.loss, sols: mission.outcome.sols, charge: mission.outcome.charge } };
 }

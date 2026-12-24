@@ -7,7 +7,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 
 /**
  * near: how loud the rover is from the camera; pan: -1..1; drive: speed of the wheels, 0..1; pace: how fast time runs, 0..1;
- * load, sand, stone, slip: 0..1; servo, drill: the arm; radio: 0..1 data being sent; storm, inside: as in sim/storm.js.
+ * load, sand, stone, slip: 0..1; servo, drill: the arm; radio: 0..1 data being sent; away: only the control room is heard; storm, inside: as in sim/storm.js.
  */
 export function listen({ mission, session, sim, camera, clock, arm }) {
   const { phase, sequencer: q, storm } = mission, at = sim.at;
@@ -27,6 +27,6 @@ export function listen({ mission, session, sim, camera, clock, arm }) {
     servo: work && !drilling ? 1 : 0, drill: drilling ? 1 : 0,
     radio: running && q.activity === 'relay' ? 0.5 : phase === 'uplink' || phase === 'downlink' ? 1 : 0,
     storm: storm?.near ?? 0, inside: storm?.inside ?? 0,
-    height: clamp((camera.position.y - at.y) / 150), night: phase === 'night' || phase === 'menu' ? 1 : 0,
+    away: session.away, night: phase === 'night' || phase === 'menu' ? 1 : 0,
   };
 }

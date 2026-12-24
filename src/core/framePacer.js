@@ -13,6 +13,7 @@ export function createFramePacer({ target = 60, idle = 30, aside = 15 } = {}) {
   const divide = (fps) => Math.max(1, Math.round(1000 / refresh / fps));
 
   return {
+    calm: false, // nothing worth watching, and the time between pictures is needed: 20 a second, unless someone moves the view
     wake,
     /** Pictures per second when something moves. */
     get rate() { return 1000 / refresh / divide(target); },
@@ -30,10 +31,11 @@ export function createFramePacer({ target = 60, idle = 30, aside = 15 } = {}) {
           gaps.length = 0;
         }
       }
-      if (moving) awake = now;
-      const still = now - awake > IDLE_AFTER, away = !document.hasFocus();
-      full = !still && !away;
-      every = divide(still ? (away ? aside : idle) : away ? idle : target);
+      const calm = this.calm && now - awake > IDLE_AFTER;
+      if (moving && !this.calm) awake = now;
+      const still = !calm && now - awake > IDLE_AFTER, away = !document.hasFocus();
+      full = !still && !away && !calm;
+      every = divide(calm ? 20 : still ? (away ? aside : idle) : away ? idle : target);
       if (now - drawn < (every - 0.5) * refresh) return false;
       drawn = now;
       return true;

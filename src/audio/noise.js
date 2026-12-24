@@ -44,6 +44,23 @@ export function grains(ctx, seconds, rate, decay) {
   });
 }
 
+/**
+ * Ground giving way under a wheel: thousands of small crumblings, each as dull as it is big, over a lumpy roll. So many that
+ * they melt together: with few and bright ones it sounds like crackling plastic.
+ */
+export function gravel(ctx, seconds, rate = 1500) {
+  let slow = 0, lump = 0, body = 0, level = 0, cut = 0.1, low = 0;
+  return loop(ctx, seconds, () => {
+    slow += (white() - slow) * 0.0009; // about 6 lumps a second
+    lump += (Math.abs(slow) * 42 - lump) * 0.002;
+    if (Math.random() < rate / RATE) { const size = Math.random() ** 2; level += 0.25 + 0.75 * size; cut = 0.05 + 0.16 * (1 - size); }
+    level *= 0.9972; // 8 ms
+    low += (white() * level - low) * cut;
+    body += (low - body) * 0.35;
+    return body * (0.55 + Math.min(1.1, lump));
+  });
+}
+
 /** The percussive drill: blows on rock, never quite equal, over the crumbling between them. */
 export function hammer(ctx, seconds, blows) {
   const period = RATE / blows;

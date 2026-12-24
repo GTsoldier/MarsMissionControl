@@ -14,7 +14,7 @@ export const START_LEVEL = 0.7;
 export const WARM = -50; // Celsius the motors need before they may turn
 export const MEMORY = 800; // Mbit
 /** W while doing each thing, computer included. Driving adds the work against slope and soil. */
-export const LOADS = { sleep: 70, blind: 850, visual: 720, auto: 680, turn: 700, heat: 500, navcam: 300, panorama: 320, relay: 260, sample: 380 };
+export const LOADS = { sleep: 70, awake: 110, blind: 850, visual: 720, auto: 680, hand: 1050, turn: 700, heat: 500, navcam: 300, panorama: 320, relay: 260, sample: 380 };
 /** minutes: time taken; size: Mbit; reach: metres within which the ground is resolved, where it is in sight. */
 export const PHOTOS = {
   navcam: { minutes: 5, size: 60, reach: 45 },

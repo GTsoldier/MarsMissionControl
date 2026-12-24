@@ -138,7 +138,7 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
   function rebuild(away) {
     const { commands, forecast, goal, selected } = mission, planning = mission.phase === 'plan' || mission.phase === 'uplink' || away;
     const reporting = mission.phase === 'report' && !mission.report.missed;
-    if (planning || reporting || mission.phase === 'run' || mission.phase === 'downlink') planned.userData.set(forecast.path, (x, z) => field.heightAt(x, z)); else planned.visible = false;
+    if (planning || (reporting || mission.phase === 'run' || mission.phase === 'downlink') && !mission.manual) planned.userData.set(forecast.path, (x, z) => field.heightAt(x, z)); else planned.visible = false;
     if (reporting) driven.userData.set(mission.report.path, (x, z) => field.heightAt(x, z)); else driven.visible = false;
     const way = mission.phase === 'plan' && mission.suggestion;
     if (way) suggested.userData.set(alongGround([way.from, ...way.points]), (x, z) => field.heightAt(x, z)); else suggested.visible = false;
@@ -181,6 +181,8 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
       const last = i >= 0 && results[i] ? results[i].end : path.length - 1;
       poseGhost(path[Math.min(last, Math.round(trip * (path.length - 1)))]);
     }
+
+    if (mission.manual && phase === 'run') markers[0].label.textContent = `Target · ${Math.round(mission.goalDistance)} m`;
 
     const w = dom.clientWidth, h = dom.clientHeight;
     for (const m of markers) {

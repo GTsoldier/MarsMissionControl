@@ -27,16 +27,18 @@ You need a browser with WebGPU (a recent Chrome, Edge or Safari); otherwise WebG
   safe route. Where the rover has taken no photos, rocks and soft sand stay unknown: tall rocks stop the rover, sharp ones wear down its wheels.
 - **Missions.** First sol, The ridge, Before the storm, and an endless Exploration.
 
-Two ways to follow the rover, chosen in the menu. The missions, the rules and the simulation are the same:
+Three ways to play, chosen in the menu. The missions, the rules and the simulation are the same:
 
 - **Live view:** you watch the rover carry out the plan, and you can try driving it yourself.
+- **At the wheel:** no plan and no delay. You drive the rover to the target yourself, dodge rocks and sand, and give the other orders along the way.
 - **Real operations:** you only give orders. The rover works out of sight, and you learn how it went when its data reaches Earth.
 
 ## Controls
 
 Click marks a point, drag moves the view, the right button rotates, the wheel zooms, WASD moves, Shift is faster, Q/E rotate, H shows the overview, M the hazard map,
-`+` and `-` change the speed of time, C switches between cinematic and chase camera, N mutes the sound,
+`+` and `-` change the speed of time (up to x600 in Real operations), C switches between cinematic and chase camera, N mutes the sound,
 Esc pauses the mission and leads back to the main menu.
+At the wheel: WASD drives the rover, G switches between rover and camera, C is the chase camera, M shows the hazards on the ground.
 Free driving (live view only): G to start and drive with WASD, G again to switch to the camera, R sets the rover upright, Esc goes back to the mission.
 
 Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed views; `?dtm=0` uses procedural terrain. Screenshots are in `docs/screenshots/`.

@@ -14,7 +14,7 @@ export class LocalGround {
     this.rock = new Uint8Array(N * N);
     this.kx = new Int32Array(N * N).fill(1 << 30);
     this.kz = new Int32Array(N * N);
-    this.colliders = new Map(); // rock -> collider
+    this.colliders = new Map(); // rock -> { solid: convex, for the chassis; shape: as drawn, for the wheels }
     this.patch = null;
     this.centre = null;
     this.down = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -26,16 +26,16 @@ export class LocalGround {
     this.centre = { x, z };
     const near = new Set(this.rocks ? this.rocks.userData.near(x, z, ROCK_RADIUS) : []);
     for (const [rock, c] of this.colliders) {
-      if (!near.has(rock)) { this.world.removeCollider(c, false); this.colliders.delete(rock); }
+      if (!near.has(rock)) { this.world.removeCollider(c.solid, false); this.world.removeCollider(c.shape, false); this.colliders.delete(rock); }
     }
     for (const rock of near) {
       if (this.colliders.has(rock)) continue;
       const desc = RAPIER.ColliderDesc.convexHull(this.rocks.userData.hull(rock));
       if (!desc) continue;
-      const [qx, qy, qz, qw] = rock.q;
-      desc.setTranslation(rock.x, rock.y, rock.z).setRotation({ x: qx, y: qy, z: qz, w: qw })
-        .setFriction(0.7).setCollisionGroups(this.groups);
-      this.colliders.set(rock, this.world.createCollider(desc));
+      const [qx, qy, qz, qw] = rock.q, { vertices, triangles } = this.rocks.userData.mesh(rock);
+      const [solid, shape] = [desc.setFriction(0.7).setCollisionGroups(this.groups), RAPIER.ColliderDesc.trimesh(vertices, triangles).setCollisionGroups(0)]
+        .map((d) => this.world.createCollider(d.setTranslation(rock.x, rock.y, rock.z).setRotation({ x: qx, y: qy, z: qz, w: qw })));
+      this.colliders.set(rock, { solid, shape });
     }
 
     // Terrain under the chassis. Rapier stores heights column by column: rows along z, columns along x.
@@ -59,12 +59,12 @@ export class LocalGround {
     if (this.kx[k] === ix && this.kz[k] === iz) return k;
     const x = ix * STEP, z = iz * STEP;
     let h = this.field.heightAt(x, z), onRock = 0;
-    for (const [rock, collider] of this.colliders) {
+    for (const [rock, { shape }] of this.colliders) {
       const reach = rock.size * 1.7;
       if (Math.abs(rock.x - x) > reach || Math.abs(rock.z - z) > reach) continue;
       const o = this.down.origin;
       o.x = x; o.y = rock.y + reach; o.z = z;
-      const t = collider.castRay(this.down, reach * 2, true);
+      const t = shape.castRay(this.down, reach * 2, false);
       if (t >= 0 && o.y - t > h) { h = o.y - t; onRock = 1; }
     }
     this.kx[k] = ix; this.kz[k] = iz; this.h[k] = h; this.rock[k] = onRock;

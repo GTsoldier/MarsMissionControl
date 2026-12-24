@@ -1,6 +1,6 @@
 // Sounds that last: wind, storm, wheels and motors, arm, radio. set(levels, t) moves them all to what scene.js heard.
 // The thin air of Mars takes the high tones away within a few metres: far things are not only softer, they are duller.
-import { brown, grains, hammer, hiss, pink } from './noise.js';
+import { brown, grains, gravel, hammer, hiss, pink } from './noise.js';
 
 export function createVoices(ctx, out) {
   const start = [];
@@ -12,7 +12,7 @@ export function createVoices(ctx, out) {
 
   // Wind: two different ears, so that it surrounds.
   const air = pink(ctx, 11), rumble = brown(ctx, 9);
-  const wind = [-0.8, 0.8].map((pan, i) => { const g = gain(side(out, pan)), f = filter(g, 'bandpass', 230, 0.8); play(f, air, i ? 0.83 : 1); return { g, f }; });
+  const wind = [-0.8, 0.8].map((pan, i) => { const g = gain(side(out, pan)), top = filter(g, 'lowpass', 420, 0.5), f = filter(top, 'bandpass', 210, 0.8); play(f, air, i ? 0.83 : 1); return { g, f, top }; });
   const whistle = gain(out), whistleTone = filter(whistle, 'bandpass', 620, 14);
   play(whistleTone, air, 0.91);
   // The storm: a deep roar before it comes, then dust drumming on the hull.
@@ -25,8 +25,11 @@ export function createVoices(ctx, out) {
   const motors = gain(rover), box = filter(motors, 'lowpass', 520, 1.2);
   const gears = [-11, -4, 5, 13].map((detune, i) => ({ o: tone(gain(box, 0.22), i % 2 ? 'sawtooth' : 'triangle', 80, detune), k: [1, 1.5, 2, 3.02][i] }));
   const whine = gain(rover), whineTone = tone(whine, 'sine', 700);
-  const crunch = gain(rover), crunchTone = filter(filter(crunch, 'lowpass', 2300, 0.5), 'bandpass', 1300, 0.6);
-  play(crunchTone, grains(ctx, 7, 260, 0.009));
+  // Wheels: the ground crushed under them, and the thin aluminium drums that ring a little with every stone.
+  const ground = gravel(ctx, 7), crunch = gain(rover), crunchTone = filter(crunch, 'lowpass', 900, 0.5);
+  play(crunchTone, ground);
+  const drum = gain(rover);
+  for (const [f, level] of [[196, 1], [318, 0.6], [507, 0.3]]) play(filter(gain(drum, level), 'bandpass', f, 9), ground, 0.8);
   const drag = gain(rover), dragTone = filter(drag, 'bandpass', 500, 0.7);
   play(dragTone, air, 1.4);
   const servo = gain(rover);
@@ -37,7 +40,7 @@ export function createVoices(ctx, out) {
 
   // The radio is in the headphones of mission control: no distance, a narrow band.
   const radio = gain(out), band = filter(radio, 'bandpass', 1500, 0.9);
-  play(gain(band, 0.35), hiss(ctx, 4));
+  play(gain(filter(band, 'lowpass', 1700, 0.5), 0.35), hiss(ctx, 4));
 
   let gust = 0;
   return {
@@ -46,11 +49,12 @@ export function createVoices(ctx, out) {
       const to = (param, value, slow = 1) => param.setTargetAtTime(value, t, tau * slow);
       const calm = Math.sin(t * 0.31) + Math.sin(t * 0.127 + 2) * 0.8 + Math.sin(t * 0.73 + 1) * 0.35; // gusts, never the same twice
       gust = 0.5 + 0.23 * calm;
-      const blow = (0.09 + 0.09 * gust) * (1 + 0.8 * l.height - 0.35 * l.night) + l.storm * (0.1 + 0.12 * gust) + l.inside * 0.16;
-      wind.forEach(({ g, f }, i) => {
+      const blow = (0.09 + 0.09 * gust) * (1 - 0.35 * l.night) * (l.away ? 0.3 : 0.75) + l.storm * (0.1 + 0.12 * gust) * (l.away ? 0.4 : 1) + l.inside * 0.16;
+      wind.forEach(({ g, f, top }, i) => {
+        to(top.frequency, 420 + 600 * l.storm + 5000 * l.inside, 4);
         const swing = Math.sin(t * 0.21 + i * 2.4) * 0.25;
         to(g.gain, blow * (1 + swing), 4);
-        to(f.frequency, 190 + 110 * gust + 60 * swing + 180 * l.storm + 160 * l.inside, 4);
+        to(f.frequency, 180 + 110 * gust + 60 * swing + 180 * l.storm + 160 * l.inside, 4);
       });
       to(whistle.gain, (0.05 + 0.25 * l.storm + 0.3 * l.inside) * gust ** 3, 4);
       to(whistleTone.frequency, 480 + 260 * gust + 120 * l.storm, 6);
@@ -68,14 +72,15 @@ export function createVoices(ctx, out) {
       to(whine.gain, on * 0.011);
       to(whineTone.frequency, pitch * 9.1);
       const rough = drive * (0.45 + 0.75 * l.pace);
-      to(crunch.gain, rough * (1 - 0.65 * l.sand) * 0.85);
-      to(crunchTone.frequency, 1500 - 700 * l.sand);
+      to(crunch.gain, rough * (1 - 0.45 * l.sand) * 0.5);
+      to(crunchTone.frequency, 1150 - 650 * l.sand);
+      to(drum.gain, rough * (1 - 0.85 * l.sand) * 0.55);
       to(drag.gain, rough * (0.05 + 0.16 * l.sand + 0.4 * l.slip));
-      to(dragTone.frequency, 620 - 250 * l.sand);
+      to(dragTone.frequency, 480 - 200 * l.sand);
       to(servo.gain, l.servo * 0.13);
       for (const { o, k } of servoTones) to(o.frequency, (228 + 26 * Math.sin(t * 1.9) + 14 * Math.sin(t * 5.3)) * k);
       to(drill.gain, l.drill * 0.5);
-      to(radio.gain, l.radio * 0.05, 1.5);
+      to(radio.gain, l.radio * 0.016, 1.5);
     },
   };
 }

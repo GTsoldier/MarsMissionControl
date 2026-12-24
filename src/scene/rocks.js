@@ -214,12 +214,19 @@ export function createRocks(field, scans, { exclude = [], placed = [], seed = 7 
     return true;
   };
   group.userData.count = () => batches.flat().reduce((n, b) => n + b.count, 0);
+  /** The finest shape drawn: x, y, z of every vertex, for a rock of size 1, before its rotation. */
+  group.userData.shape = (r) => batches[r.variant][0].geo.attributes.position.array;
   /** Points of a rock's shape for a convex collider: metres, before its rotation and position. */
   group.userData.hull = (r) => {
     const src = batches[r.variant][2].geo.attributes.position.array;
     const out = new Float32Array(src.length);
     for (let i = 0; i < src.length; i++) out[i] = src[i] * r.size;
     return out;
+  };
+  /** The drawn shape of a rock for the wheels: metres, before its rotation and position. */
+  group.userData.mesh = (r) => {
+    const { index, attributes: { position } } = batches[r.variant][r.size > 0.6 ? 0 : 1].geo;
+    return { vertices: Float32Array.from(position.array, (v) => v * r.size), triangles: Uint32Array.from(index.array) };
   };
   const ray = new THREE.Ray(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), touch = new THREE.Vector3();
   /** First point of a rock along a ray (unit direction): { distance, normal }, or null. For the arm. */

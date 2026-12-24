@@ -135,6 +135,8 @@ export function createRig(model) {
     hubs: SIDES.flatMap((side) => [0, 1, 2].map((i) => { const h = toRover(centres[side + i].c); return { x: h.x, y: h.y, z: h.z }; })),
     rockerZ: ROCKER_PIVOT.z * s + model.position.z,
     bogieZ: BOGIE_PIVOT.z * s + model.position.z,
+    rockerY: ROCKER_PIVOT.y * s + model.position.y,
+    bogieY: BOGIE_PIVOT.y * s + model.position.y,
   };
 
   /** Copy linkage, steering and rolling angles from the simulation. */

@@ -28,7 +28,8 @@ const GROUND = 0x0001, ROVER = 0x0002;
 const group = (member, filter) => (member << 16) | filter;
 const STEER_RATE = 0.25; // rad/s
 const LINK_LIMITS = [0.5, 0.5, 0.35]; // left bogie, right bogie, rockers (radians)
-const SAMPLES = 9; // contact samples along the wheel
+const SAMPLES = 17; // contact samples along the wheel
+const CLEAR = 0.1; // m/s at which a wheel is pushed out of a wall
 const COMPLIANCE = 0.014; // metres the wheels and soil give under the rover's own weight
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -57,7 +58,7 @@ export const initPhysics = () => (ready ??= RAPIER.init());
 export const DEFAULT_GEOMETRY = {
   radius: 0.253, width: 0.3,
   hubs: [1, -1].flatMap((s) => [[1.02 * s, 1.24], [1.14 * s, 0.1], [1.02 * s, -0.94]].map(([x, z]) => v3(x, 0.253, z))),
-  rockerZ: 0.41, bogieZ: -0.34,
+  rockerZ: 0.41, bogieZ: -0.34, rockerY: 0.97, bogieY: 0.72,
 };
 
 export class RoverSim {
@@ -106,8 +107,8 @@ export class RoverSim {
     this.damping = 1.5 * Math.sqrt((this.stiffness * MASS) / 6);
     this.links = [0, 0, 0];
     this.wheels = hubs.map((hub, i) => ({
-      hub, steers: i % 3 !== 1, steer: 0, spin: 0, omega: 0, lift: 0, sink: 0, load: 0, slip: 0, slipSpeed: 0, gap: null,
-      contact: v3(), normal: v3(0, 1, 0), soil: soilAt(0, false, {}), touching: false,
+      hub, steers: i % 3 !== 1, steer: 0, spin: 0, omega: 0, lift: 0, slide: 0, sink: 0, load: 0, slip: 0, slipSpeed: 0, gap: null,
+      contact: v3(), normal: v3(0, 1, 0), wall: null, soil: soilAt(0, false, {}), touching: false,
     }));
     this.command = { speed: 0, curvature: 0, turn: 0 };
     this.time = 0;
@@ -156,7 +157,7 @@ export class RoverSim {
     this.body.setRotation(q, true);
     this.body.setLinvel(v3(), true);
     this.body.setAngvel(v3(), true);
-    for (const w of this.wheels) Object.assign(w, { steer: 0, omega: 0, lift: 0, sink: 0, load: 0, slip: 0, gap: null });
+    for (const w of this.wheels) Object.assign(w, { steer: 0, omega: 0, lift: 0, slide: 0, sink: 0, load: 0, slip: 0, gap: null });
     this.links = [0, 0, 0];
     this.drive();
     Object.assign(this, { parked: false, stuckFor: 0, odometer: 0 });
@@ -183,6 +184,19 @@ export class RoverSim {
     this.world.gravity = { x: 0, y: 0, z: 0 };
     this.body.setAngularDamping(0.1);
     for (const c of this.wheelColliders) c.setEnabled(false);
+  }
+
+  /** Where the turned linkage carries each hub, ahead or behind its rest place: the joints are high above it. As `pose` in rig.js. */
+  swing() {
+    const { rockerY, rockerZ, bogieY, bogieZ } = this.geo, turnY = (y, z, t) => y * Math.cos(t) - z * Math.sin(t), turnZ = (y, z, t) => y * Math.sin(t) + z * Math.cos(t);
+    this.wheels.forEach((w, i) => {
+      const a = i < 3 ? this.links[2] : -this.links[2], b = this.links[i < 3 ? 0 : 1], front = i % 3 === 0;
+      const angle = front ? a : b, { y, z } = w.hub, dy = bogieY - rockerY, dz = bogieZ - rockerZ;
+      const py = front ? rockerY : rockerY + turnY(dy, dz, a), pz = front ? rockerZ : rockerZ + turnZ(dy, dz, a);
+      const ay = y - (front ? rockerY : bogieY), az = z - (front ? rockerZ : bogieZ);
+      const fork = (y + w.lift - py - turnY(ay, az, angle)) / Math.cos(angle); // slides to give the wheel its height
+      w.slide = pz + turnZ(ay, az, angle) + fork * Math.sin(angle) - z;
+    });
   }
 
   /** Wheel speeds and steering angles for the command: all wheels turn about one point on the middle axle's line. */
@@ -213,24 +227,34 @@ export class RoverSim {
   /**
    * Height at which a wheel rests on the ground below hub position (x, z), and the slope felt there.
    * A wheel rides on the highest point under its rim; samples are blended softly so motion stays continuous.
-   * Obstacles higher than the hub cannot be climbed: they push back instead (wall).
+   * Obstacles higher than the hub cannot be climbed: they push the wheel back the shortest way out (wall: { x, z, depth }).
    */
   touch(w, x, hubY, z, fwd, side) {
     const { radius: r, width } = this.geo;
-    let best = -Infinity, wall = 0;
+    let best = -Infinity, back = 0, ahead = 0, right = 0, left = 0;
+    for (let j = -2; j <= 2; j++) {
+      const o = (j * width) / 4;
+      for (let i = 0; i < SAMPLES; i += 2) {
+        const s = (i / (SAMPLES - 1) - 0.5) * 2 * r;
+        if (this.ground.heightAt(x + fwd.x * s + side.x * o, z + fwd.z * s + side.z * o) <= hubY) continue;
+        back = Math.max(back, r - s); ahead = Math.max(ahead, r + s);
+        right = Math.max(right, width / 2 - o); left = Math.max(left, width / 2 + o);
+      }
+    }
+    const depth = Math.min(back, ahead, right, left), walled = depth > 0 && depth < 0.6 * r; // deeper than that, the wheel is on top of it
+    if (walled) {
+      const a = depth === back ? -1 : depth === ahead ? 1 : 0, b = a ? 0 : depth === right ? -1 : 1;
+      w.wall = { x: fwd.x * a + side.x * b, y: 0, z: fwd.z * a + side.z * b, depth };
+    } else w.wall = null;
     const rows = [0, 0, 0], shifts = [0, 0, 0];
     for (let j = 0; j < 3; j++) {
-      const o = (j - 1) * width * 0.4;
+      const o = (j - 1) * width * 0.47;
       const hs = [], ss = [];
       let top = -Infinity;
       for (let i = 0; i < SAMPLES; i++) {
         const s = (i / (SAMPLES - 1) - 0.5) * 1.9 * r;
         const h = this.ground.heightAt(x + fwd.x * s + side.x * o, z + fwd.z * s + side.z * o);
-        if (h > hubY && Math.abs(s) > r * 0.3) {
-          const push = (r - Math.abs(s)) * -Math.sign(s);
-          if (Math.abs(push) > Math.abs(wall)) wall = push;
-          continue;
-        }
+        if (h > hubY && (walled || Math.abs(s) > r * 0.3)) continue;
         const c = h + Math.sqrt(r * r - s * s);
         hs.push(c); ss.push(s);
         if (c > top) top = c;
@@ -243,14 +267,13 @@ export class RoverSim {
     }
     let sum = 0, along = 0, height = 0;
     for (let j = 0; j < 3; j++) {
-      const k = Math.exp((rows[j] - best) / 0.02);
+      const k = Math.exp((rows[j] - best) / 0.01);
       sum += k; along += k * shifts[j]; height += k * rows[j];
     }
     along = clamp(along / sum, -0.92 * r, 0.92 * r);
     const slopeFwd = along / Math.sqrt(r * r - along * along);
-    const slopeSide = clamp((rows[2] - rows[0]) / (width * 0.8), -0.8, 0.8);
+    const slopeSide = clamp((rows[2] - rows[0]) / (width * 0.94), -0.8, 0.8);
     w.normal = unit(v3(-fwd.x * slopeFwd - side.x * slopeSide, 1, -fwd.z * slopeFwd - side.z * slopeSide));
-    w.wall = wall;
     return height / sum;
   }
 
@@ -278,6 +301,7 @@ export class RoverSim {
       const relax = Math.exp(-dt * 6); // the linkage falls back to its rest pose, where the wheel colliders are
       this.links = this.links.map((a) => a * relax);
       for (const w of wheels) w.lift *= relax;
+      this.swing();
       return;
     }
 
@@ -292,7 +316,7 @@ export class RoverSim {
       w.dir = unit(addScaled(addScaled(v3(), forward, c), left, s));
       const hf = Math.hypot(w.dir.x, w.dir.z) || 1;
       const flat = v3(w.dir.x / hf, 0, w.dir.z / hf);
-      const rest = addScaled(v3(p.x, p.y, p.z), rotate(q, w.hub), 1);
+      const rest = addScaled(v3(p.x, p.y, p.z), rotate(q, v3(w.hub.x, w.hub.y, w.hub.z + w.slide)), 1);
       const hubX = rest.x + up.x * w.lift, hubY = rest.y + up.y * w.lift, hubZ = rest.z + up.z * w.lift;
       const support = this.touch(w, hubX, hubY, hubZ, flat, v3(flat.z, 0, -flat.x)) - w.sink;
       w.hubWorld = v3(hubX, hubY, hubZ);
@@ -327,6 +351,8 @@ export class RoverSim {
       return w.load * dt;
     });
 
+    this.swing();
+
     // 3. Velocities with gravity and wheel loads, before traction.
     lin.y -= GRAVITY * dt;
     const kick = (impulse, arm) => {
@@ -344,19 +370,25 @@ export class RoverSim {
     wheels.forEach((w, i) => {
       w.arm = v3(w.contact.x - com.x, w.contact.y - com.y, w.contact.z - com.z);
       kick(addScaled(v3(), w.normal, impulses[i] / Math.max(dot(w.normal, up), 0.4)), w.arm);
-      if (w.wall) kick(addScaled(v3(), w.dir, clamp(w.wall * 6e4, -3000, 3000) * dt), w.arm);
       // Tangent axes on the local ground: along the wheel and across it.
       const n = w.normal;
       w.along = unit(addScaled({ ...w.dir }, n, -dot(w.dir, n)));
       w.across = cross(n, w.along);
       w.soft = (softness(w.arm, w.along) + softness(w.arm, w.across)) / 2;
-      w.fAlong = 0; w.fAcross = 0; w.fDrag = 0;
+      w.fAlong = 0; w.fAcross = 0; w.fDrag = 0; w.fWall = 0;
+      if (w.wall) w.wallSoft = softness(w.arm, w.wall);
     });
 
     // 4. Traction: each wheel's force depends on its slip, which depends on every wheel's force. Solved implicitly,
     // wheel by wheel, a few rounds.
     for (let round = 0; round < 6; round++) {
       wheels.forEach((w, i) => {
+        if (w.wall) { // rock beside or ahead: the wheel may leave it, not enter it
+          const away = dot(addScaled({ ...lin }, cross(ang, w.arm), 1), w.wall), out = Math.min(CLEAR, w.wall.depth * 4);
+          const push = Math.max(0, w.fWall + (out - away) / w.wallSoft), more = push - w.fWall;
+          w.fWall = push;
+          kick(addScaled(v3(), w.wall, more), w.arm);
+        }
         if (!w.touching) return;
         const vel = addScaled({ ...lin }, cross(ang, w.arm), 1);
         let va = dot(vel, w.along), vs = dot(vel, w.across);

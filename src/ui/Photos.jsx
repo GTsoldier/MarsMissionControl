@@ -23,7 +23,7 @@ export function FilmRoll({ photos, session }) {
 
 /** One picture at a time, as tall as it fits: the wide ones scroll sideways, by dragging or with the wheel. */
 export function Viewer({ session }) {
-  const { album } = session.mission, at = session.viewing, photo = album[at], frame = useRef(null), drag = useRef(null);
+  const { album } = session.mission, at = session.viewing, photo = album[at], frame = useRef(null), drag = useRef(null), moved = useRef(0);
   useEffect(() => {
     const onKey = (e) => {
       if (!['Escape', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -37,9 +37,15 @@ export function Viewer({ session }) {
   const centre = () => { const f = frame.current; if (f) f.scrollLeft = (f.scrollWidth - f.clientWidth) / 2; };
   useEffect(centre, [at]);
   if (!photo?.shot?.url) return null;
-  const slide = (e) => { if (drag.current !== null) { frame.current.scrollLeft += drag.current - e.clientX; drag.current = e.clientX; } };
+  // A click beside the picture closes it; a drag that ends there does not.
+  const leave = (e) => {
+    const { left, right, top, bottom } = frame.current.firstElementChild.getBoundingClientRect(), inside = e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom;
+    if (drag.current !== null && moved.current < 6 && !inside) session.view(null);
+    drag.current = null;
+  };
+  const slide = (e) => { if (drag.current !== null) { moved.current += Math.abs(drag.current - e.clientX); frame.current.scrollLeft += drag.current - e.clientX; drag.current = e.clientX; } };
   return (
-    <section className="viewer" role="dialog" aria-label="Rover photos">
+    <section className="viewer" role="dialog" aria-label="Rover photos" onClick={(e) => { if (e.target === e.currentTarget || e.target.tagName === 'HEADER') session.view(null); }}>
       <header>
         <strong>{photoName(photo)}</strong>
         <span className="caption">Sol {photo.sol} · {clockText(photo.hour)}</span>
@@ -51,8 +57,8 @@ export function Viewer({ session }) {
       </header>
       <div
         className="frame" ref={frame}
-        onPointerDown={(e) => { drag.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId); }}
-        onPointerMove={slide} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+        onPointerDown={(e) => { drag.current = e.clientX; moved.current = 0; e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={slide} onPointerUp={leave} onPointerCancel={() => { drag.current = null; }}
         onWheel={(e) => { frame.current.scrollLeft += e.deltaY + e.deltaX; }}
       >
         <img src={photo.shot.url} alt={`${photoName(photo)}, sol ${photo.sol}, ${clockText(photo.hour)}`} draggable={false} onLoad={centre} />
