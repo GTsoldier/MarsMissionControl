@@ -192,8 +192,7 @@ export class Session {
   /** The rover against the last light, or against the storm, on the right; the page is on the left and the light in between. */
   opening(behind = sunAt(DAY_END)) {
     const r = this.rover(), yaw = Math.atan2(-behind.x, -behind.z) - 0.05, dist = 11, aside = -0.2 * dist * Math.min(1.6, window.innerWidth / window.innerHeight) * 0.7;
-    const deck = this.mission.phase === 'menu' && document.documentElement.dataset.style === 'console'; // the missions along the bottom: the rover goes up
-    return { x: r.x + Math.cos(yaw) * aside, z: r.z - Math.sin(yaw) * aside, lift: deck ? 0.75 : 1.9, yaw, pitch: -0.05, dist };
+    return { x: r.x + Math.cos(yaw) * aside, z: r.z - Math.sin(yaw) * aside, lift: 1.9, yaw, pitch: -0.05, dist };
   }
 
   /** Behind the rover at the start of a mission, looking at where it has to go. */

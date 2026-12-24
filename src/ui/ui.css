@@ -5,11 +5,12 @@
 @import '@fontsource/ibm-plex-mono/latin-600.css';
 
 :root {
-  --panel: #0e141bd9; --solid: #121a22; --line: #ffffff1f; --text: #e8eef3; --soft: #a9b7c2;
+  --panel: #111a2396; --solid: #16202af2; --line: #ffffff26; --text: #e8eef3; --soft: #a9b7c2;
   --accent: #5eead4; --on-accent: #0b1a18; --warn: #f5a524; --bad: #ff6b73; --real: #f4efe6;
-  --fill: #ffffff12; --fill-up: #ffffff24; --well: #ffffff0a;
+  --fill: #ffffff17; --fill-up: #ffffff2b; --well: #ffffff0a;
   --tint: color-mix(in srgb, var(--accent) 14%, transparent); --edge: color-mix(in srgb, var(--accent) 42%, transparent);
-  --r: 18px; --rc: 11px; --rs: 7px; --shadow: 0 10px 34px #0005; --blur: none; /* corners: panels, controls, small things */
+  --r: 24px; --rc: 999px; --rm: 14px; --rs: 10px; /* corners: panels, controls (pills), blocks of two lines, small things */
+  --blur: blur(18px) saturate(1.35); --shadow: 0 14px 40px #0006, inset 0 1px 0 #ffffff24;
   --mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
 }
 #ui, #labels { font: 400 13.5px/1.45 Inter, system-ui, sans-serif; color: var(--text); }
@@ -199,39 +200,10 @@
 #ui .steps .on { color: var(--text); font-weight: 600; } #ui .steps .on::before { border-color: var(--warn); } #ui .steps .done::before { background: var(--accent); border-color: var(--accent); }
 #ui .dash .actions { flex-wrap: wrap; } #ui .dash button i { font-style: normal; opacity: .75; }
 
+#ui .track, #ui .clip, #ui .callout, #ui .roll button { border-radius: var(--rm); }
+
 @media (max-width: 1280px) { #ui .top ~ .sound, #ui:has(.top) .sound { top: 70px; } } /* the bar reaches the corner */
 @media (max-width: 1140px) { #ui .top { gap: 12px; padding-inline: 10px; } #ui .top > button + button { margin-left: -4px; } #ui .top nav { gap: 9px; } #ui .top kbd { display: none; } }
 @media (max-width: 1070px) { #ui .top nav { display: none; } }
 @media (max-width: 900px) { #ui .hint { display: none; } }
 @media (max-height: 780px) { #ui .menu { gap: 12px; } #ui .menu nav button { padding-block: 8px; } #ui .menu h1 { font-size: 34px; } }
-
-/* 1. Glass: the world shows through, everything is a pill */
-:root[data-style='glass'] { --panel: #111a2396; --solid: #16202af2; --line: #ffffff26; --fill: #ffffff17; --fill-up: #ffffff2b; --r: 24px; --rc: 999px; --rs: 10px; --blur: blur(18px) saturate(1.35); --shadow: 0 14px 40px #0006, inset 0 1px 0 #ffffff24; }
-:root[data-style='glass'] :is(#ui .track, #ui .clip, #ui .callout, #ui .roll button) { border-radius: 14px; }
-
-/* 2. Console: the menu is a deck along the bottom, telemetry in tiles */
-:root[data-style='console'] { --panel: #0d1319f0; --solid: #0d1319; --line: #ffffff17; --fill: #ffffff14; --r: 16px; --rc: 10px; --rs: 6px; }
-:root[data-style='console'] #ui .menu { inset: auto clamp(20px, 4vw, 64px) 46px; transform: none; width: auto; grid-template-columns: 1fr auto; align-items: end; gap: 16px 24px; }
-:root[data-style='console'] #ui .menu::before { inset: auto -20vw -10vh; height: 62vh; background: linear-gradient(0deg, #0b0706f0, #0b070600); }
-:root[data-style='console'] #ui .menu nav { grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-:root[data-style='console'] #ui .menu nav button { grid-template: auto auto 1fr / 1fr auto; gap: 3px 10px; min-height: 128px; padding: 14px 18px; align-items: start; }
-:root[data-style='console'] #ui .menu nav b { grid-row: 1; grid-column: 1; }
-:root[data-style='console'] #ui .menu nav strong { grid-row: 2; grid-column: 1 / -1; font-size: 17px; margin-top: 6px; }
-:root[data-style='console'] #ui .menu nav .stars { grid-row: 1; grid-column: 2; align-self: center; }
-:root[data-style='console'] #ui .menu nav .goal { grid-row: 3; grid-column: 1 / -1; }
-:root[data-style='console'] #ui .view { grid-row: 3; grid-column: 2; width: min(760px, 58vw); grid-template-columns: 1fr 400px; align-items: center; gap: 16px; } :root[data-style='console'] #ui .view p { grid-row: 1; min-height: 0; text-align: right; } :root[data-style='console'] #ui .view .segments, :root[data-style='console'] #ui .view .segments button { border-radius: var(--rc); }
-:root[data-style='console'] #ui .menu > .actions { grid-row: 3; grid-column: 1; }
-:root[data-style='console'] #ui :is(.run, .forecast) dl { grid-template-columns: 1fr 1fr; gap: 6px; }
-:root[data-style='console'] #ui :is(.run, .forecast) dl div { flex-direction: column-reverse; justify-content: flex-end; gap: 0; padding: 5px 10px; border-radius: var(--rc); background: var(--well); } :root[data-style='console'] #ui :is(.run, .forecast) dl div:last-child:nth-child(odd) { grid-column: 1 / -1; }
-:root[data-style='console'] #ui :is(.run, .forecast) dt { font-size: 11.5px; line-height: 1.25; } :root[data-style='console'] #ui :is(.run, .forecast) dd { text-align: left; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
-:root[data-style='console'] #ui :is(.run, .forecast) { width: 316px; }
-
-/* 3. Daylight: light sheets, dark ink */
-:root[data-style='daylight'] { --panel: #f4efe9f2; --solid: #f7f3ee; --line: #1b232a1f; --text: #1b232a; --soft: #56616b; --accent: #0a7468; --on-accent: #fff; --warn: #955400; --bad: #bd2c39; --real: #1b232a; --fill: #1b232a12; --fill-up: #1b232a26; --well: #1b232a0d; --r: 22px; --rc: 12px; --shadow: 0 14px 40px #0006; }
-:root[data-style='daylight'] #ui .menu { left: 22px; top: 22px; bottom: 34px; transform: none; width: min(470px, calc(100vw - 44px)); padding: 30px 28px; align-content: space-between; border-radius: 28px; background: var(--panel); box-shadow: var(--shadow); pointer-events: auto; overflow: auto; }
-:root[data-style='daylight'] #ui .menu::before { display: none; }
-:root[data-style='daylight'] #ui .menu nav button { background: var(--well); border-color: transparent; } :root[data-style='daylight'] #ui .menu nav button:hover { background: var(--tint); }
-:root[data-style='daylight'] #ui .view .segments { background: var(--well); }
-:root[data-style='daylight'] #ui .stars i.on { color: #d9820b; } :root[data-style='daylight'] #ui .goals b { color: #b96a00; }
-:root[data-style='daylight'] #ui .sound { left: auto; right: 16px; } :root[data-style='daylight'] #ui .sound label { left: auto; right: 0; }
-:root[data-style='daylight'] #ui .viewer { --text: #e8eef3; --soft: #a9b7c2; --fill: #ffffff17; --fill-up: #ffffff2b; }

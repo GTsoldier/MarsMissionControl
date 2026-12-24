@@ -32,7 +32,6 @@ import { Session } from './game/session.js';
 import { createPlanOverlay } from './scene/planOverlay.js';
 import { loading, loaded } from './core/loading.js';
 import { pickGround } from './core/pickGround.js';
-import { applyStyle } from './ui/style.js';
 import { mountInterface } from './ui/App.jsx';
 import { Sound } from './audio/sound.js';
 import { createPipeline } from './post/pipeline.js';
@@ -165,7 +164,6 @@ const viewOf = (known) => {
 };
 const world = { field, rocks, orbit: viewOf(new Knowledge(field, rocks)), truth: viewOf(new Knowledge(field, rocks)) };
 const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, route, pilot: () => createPilot({ field, rocks, knowledge }), findGoal: (from, visited, stage) => searchGoal(world, from, visited, stage) });
-applyStyle();
 const session = new Session({ mission, sim, clock, explorer, field });
 const overlay = createPlanOverlay({ field, rover, mission, camera, dom: renderer.domElement });
 scene.add(overlay.group);

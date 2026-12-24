@@ -4,7 +4,6 @@ import { MISSIONS, bestOf } from '../game/missions.js';
 import { SAFE_LEVEL } from '../sim/systems.js';
 import { LOSSES, meters, num } from './format.js';
 import { photoName } from './Photos.jsx';
-import { STYLES, currentStyle, setStyle } from './style.js';
 
 export function Stars({ count, of = 3 }) {
   return <span className="stars" role="img" aria-label={`${count} of ${of} stars`}>{Array.from({ length: of }, (_, i) => <i key={i} className={i < count ? 'on' : ''}>★</i>)}</span>;
@@ -87,13 +86,6 @@ function ViewPicker({ session }) {
   );
 }
 
-/** Development only, until one is chosen. */
-const StylePicker = ({ mission, session }) => (
-  <div className="segments" role="group" aria-label="Style of the interface">
-    {Object.entries(STYLES).map(([id, name]) => <button key={id} aria-pressed={id === currentStyle()} className={id === currentStyle() ? 'on' : ''} onClick={() => { setStyle(id); session.explorer.flyTo(session.opening(), 0.8); mission.emit(); }}>{name}</button>)}
-  </div>
-);
-
 export function Menu({ mission, session }) {
   const [help, setHelp] = useState(false);
   return (
@@ -114,7 +106,6 @@ export function Menu({ mission, session }) {
         <ViewPicker session={session} />
         <div className="actions">
           <button onClick={() => setHelp(true)}>How to play</button>
-          {import.meta.env.DEV && <StylePicker mission={mission} session={session} />}
         </div>
       </section>
       {help && <HowTo manual={session.manual} onClose={() => setHelp(false)} />}
