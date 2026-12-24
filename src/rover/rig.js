@@ -120,6 +120,17 @@ export function createRig(model) {
     skinned.updateMatrixWorld(true);
     skinned.bind(skeleton, skinned.matrixWorld);
   };
+  // How far out each point of a wheel is: 1 on the ribs that touch the ground, 0 on the skin between them.
+  const outer = (tyres.max.y - tyres.min.y) / 2;
+  for (const { geometry: g } of meshesOf(wheelRoot)) {
+    const p = g.attributes.position, worn = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), id = (x > 0 ? 'L' : 'R') + (z > 0.5 ? 0 : z > -0.5 ? 1 : 2), { c } = centres[id];
+      const r = Math.hypot(p.getY(i) + wheelRoot.position.y - c.y, z + wheelRoot.position.z - c.z) / outer;
+      worn[i] = THREE.MathUtils.smoothstep(r, 0.955, 0.985);
+    }
+    g.setAttribute('worn', new THREE.BufferAttribute(worn, 1));
+  }
   for (const mesh of meshesOf(wheelRoot)) {
     skin(mesh, (c) => sides[c.x > 0 ? 0 : 1].wheels[c.z > 0.5 ? 0 : c.z > -0.5 ? 1 : 2].spin);
   }

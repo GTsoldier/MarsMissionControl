@@ -76,8 +76,9 @@ export function createLighting(renderer, scene, { sky, field, ground, sunDir, el
   const centre = new THREE.Vector3(), next = new THREE.Vector3();
   let size = 0;
 
-  /** fresh: something that casts a shadow has moved. */
-  function followShadows(focus, radius, fresh = true) {
+  /** rover: gets a shadow map of its own. fresh: something that casts a shadow has moved. */
+  function followShadows(focus, radius, fresh = true, rover = null) {
+    if (rover) ground.roverShadow?.follow(rover, sunDir, fresh);
     const r = 40 * 2 ** clamp(Math.ceil(Math.log2(radius / 40)), 0, 3); // 40, 80, 160 or 320 m
     if (r !== size) {
       size = r;

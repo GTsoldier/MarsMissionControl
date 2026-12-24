@@ -17,7 +17,7 @@ export function createPipeline(renderer, scene, camera, opts = {}) {
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
 
-  const scenePass = pass(scene, camera);
+  const scenePass = pass(scene, camera, { samples: opts.samples ?? 0 });
   // Normals are blended, so that see-through things (wheel dust) can leave them untouched with a zero alpha.
   scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) })
     .setBlendMode('normal', new THREE.BlendMode(THREE.NormalBlending)));

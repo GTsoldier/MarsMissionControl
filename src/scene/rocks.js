@@ -77,13 +77,15 @@ const TIERS = [
 
 /**
  * scans: from loadRockScans(). exclude: [x, z, radius] areas kept clear of anything bigger than a pebble.
+ * roverShadow: from createRoverShadow().
  * placed: hand-placed rocks [x, z, size, yaw].
  * Call group.userData.update(camera, viewportHeight) before each render: true if the rocks drawn have changed.
  */
-export function createRocks(field, scans, { exclude = [], placed = [], seed = 7 } = {}) {
+export function createRocks(field, scans, { exclude = [], placed = [], seed = 7, roverShadow = null } = {}) {
   const group = new THREE.Group();
   group.name = 'rocks';
   const mat = rockMaterial(scans);
+  if (roverShadow) mat.receivedShadowNode = roverShadow.around(0.006);
   const half = field.size / 2 - 2;
 
   const batches = []; // [variant][lod]

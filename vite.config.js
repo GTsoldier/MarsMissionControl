@@ -10,7 +10,7 @@ function shotWriter() {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use('/__shot', (req, res) => {
-        const query = new URL(req.url, 'http://x').searchParams, type = query.get('type') === 'mp4' ? 'mp4' : 'png';
+        const query = new URL(req.url, 'http://x').searchParams, type = ['mp4', 'shelter'].find((t) => t === query.get('type')) ?? 'png';
         const name = query.get('name')?.replace(/[^\w-]/g, '') || 'shot';
         const chunks = [];
         req.on('data', (c) => chunks.push(c));

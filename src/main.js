@@ -12,6 +12,7 @@ import { createMarsSky, sunVector } from './scene/sky.js';
 import { createHazardOverlay } from './scene/hazardOverlay.js';
 import { createLighting } from './scene/lighting.js';
 import { computeSunPath } from './scene/sunPath.js';
+import { createRoverShadow } from './scene/roverShadow.js';
 import { createRocks } from './scene/rocks.js';
 import { loadRockScans } from './scene/rockScans.js';
 import { createTracks } from './scene/tracks.js';
@@ -97,6 +98,7 @@ loading(0.45, 'Preparing the terrain');
 const [soil, scans] = await Promise.all([loadAtlas('/data/soil.jpg', 2, 2, { repeat: true, anisotropy: 8 }), loadRockScans()]);
 const textures = { ...createGroundTextures(field), ortho, regionOrtho, soil };
 const ground = createGroundNodes(field, textures);
+ground.roverShadow = createRoverShadow();
 
 // The whole shot (camera, sun, rover, hero rocks) is turned as one around the rover.
 const spot = HERO_SPOT[field.source];
@@ -116,6 +118,7 @@ const terrain = createTerrain(field, ground, textures, { quality: Number(params.
 scene.add(terrain);
 
 const rocks = createRocks(field, scans, {
+  roverShadow: ground.roverShadow,
   exclude: [[crest.x, crest.z, 3.2]],
   placed: HERO_ROCKS.map(([x, z, size, r]) => {
     const v = turn(new THREE.Vector3(x, 0, z));
@@ -131,6 +134,7 @@ loading(0.75, 'Assembling the rover');
 const rover = await loadRover({
   rotationY: Number(params.get('roverRot') ?? 0),
   headYaw: Number(params.get('headYaw') ?? 0),
+  reflections: scene.environment, shadow: ground.roverShadow.onRover,
 });
 console.info('rover', rover.userData.source);
 scene.add(rover);
@@ -242,8 +246,10 @@ function advance(dt) {
   sound.update(dt);
 }
 
+// Four samples a pixel for the edges, where a pixel is large enough to be seen; the post chain needs WebGPU for it. ?msaa=0 | 4.
+const samples = Number(params.get('msaa') ?? (renderer.backend.isWebGPUBackend && window.devicePixelRatio < 1.5 ? 4 : 0));
 // ?ao=<0..1> overrides the contact-shadow strength (debug).
-const { pipeline } = createPipeline(renderer, scene, camera, params.has('ao') ? { aoStrength: Number(params.get('ao')) } : {});
+const { pipeline } = createPipeline(renderer, scene, camera, { ...(params.has('ao') && { aoStrength: Number(params.get('ao')) }), samples });
 const usePost = params.get('post') !== '0';
 
 window.addEventListener('resize', () => {
@@ -280,7 +286,7 @@ function renderFrame() {
   focus.y = field.coarseAt(focus.x, focus.z);
   terrain.userData.update(camera);
   const others = rocks.userData.update(camera, renderer.domElement.height);
-  lighting.followShadows(focus, reach, moving || others);
+  lighting.followShadows(focus, reach, moving || others, rover);
   // Looking down from altitude there is no bright sky in frame: open up a little when the sun is low.
   const high = THREE.MathUtils.smoothstep(explorer.altitude, 15, 160) * THREE.MathUtils.smoothstep(25 - elevation, 0, 15);
   renderer.toneMappingExposure = exposure * (1 + 0.55 * high);

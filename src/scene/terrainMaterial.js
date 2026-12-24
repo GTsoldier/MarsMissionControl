@@ -103,6 +103,7 @@ export function createTerrainMaterial(field, ground, tex, { extraSlope = null, s
   // The ground casts no shadow map shadows, so it needs no offset against itself: rocks and wheels keep contact with
   // their shadows even when the sun is low.
   mat.receivedShadowPositionNode = positionWorld.sub(normalWorld.mul(ground.shadowOffset)).add(ground.shadowPush);
+  if (ground.roverShadow) mat.receivedShadowNode = ground.roverShadow.around();
   if (paint) mat.outputNode = paint;
   return mat;
 }
