@@ -51,8 +51,10 @@
 #ui .top nav { display: flex; gap: 14px; color: var(--soft); }
 #ui .top nav .on { color: var(--accent); font-weight: 600; }
 #ui .top nav .past { color: var(--text); }
-#ui .sound { position: absolute; top: 14px; left: 16px; z-index: 1; pointer-events: auto; }
-#ui .sound button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: var(--panel); border-color: var(--line); border-radius: 50%; backdrop-filter: var(--blur); }
+#ui .corner { position: absolute; top: 18px; left: 16px; z-index: 1; display: flex; gap: 8px; }
+#ui .sound { position: relative; pointer-events: auto; }
+#ui .corner button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: var(--panel); border-color: var(--line); border-radius: 50%; backdrop-filter: var(--blur); }
+#ui .corner button.on { color: var(--accent); border-color: var(--edge); }
 #ui .sound label { position: absolute; top: 40px; left: 0; padding-top: 6px; opacity: 0; pointer-events: none; transition: opacity .15s; }
 #ui .sound:hover label, #ui .sound:focus-within label { opacity: 1; pointer-events: auto; }
 #ui .sound input { display: block; width: 122px; height: 34px; margin: 0; padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; accent-color: var(--accent); cursor: pointer; }
@@ -66,11 +68,12 @@
 #ui dd { font-family: var(--mono); text-align: right; }
 
 #ui .card { scrollbar-width: thin; scrollbar-color: var(--fill-up) transparent;
-  position: absolute; left: 24px; top: 50%; transform: translateY(-50%); width: min(420px, calc(100vw - 48px));
+  position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 130px); overflow: auto; padding: 24px 26px; display: grid; gap: 13px;
 }
 #ui .card ol { padding-left: 18px; display: grid; gap: 6px; }
 #ui .card ol ::marker { color: var(--accent); font-family: var(--mono); }
+#ui .top ~ .card { top: 76px; transform: none; max-height: calc(100vh - 140px); } /* level with the panel on the right */
 #ui table { border-collapse: collapse; width: 100%; }
 #ui th { font-weight: 400; color: var(--soft); text-align: right; }
 #ui td { padding: 3px 0; border-top: 1px solid var(--line); font-family: var(--mono); text-align: right; }
@@ -94,8 +97,8 @@
 #ui .link i { position: absolute; top: -4px; width: 26px; height: 9px; margin-left: -13px; border-radius: 5px; background: var(--accent); }
 
 #ui .foot { position: absolute; left: 16px; right: 16px; bottom: 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-#ui .help { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; color: #e8eef3; text-shadow: 0 1px 3px #000, 0 0 8px #000a; }
-#ui .help button { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--panel); text-shadow: none; }
+#ui .help { justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; padding: 6px 18px; font-size: 12px; color: var(--soft); pointer-events: none; }
+#ui .help b { color: var(--text); }
 #ui .timeline { padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 #ui .modes { display: flex; align-items: center; gap: 12px; }
 #ui .modes > .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -202,7 +205,7 @@
 
 #ui .track, #ui .clip, #ui .callout, #ui .roll button { border-radius: var(--rm); }
 
-@media (max-width: 1280px) { #ui .top ~ .sound, #ui:has(.top) .sound { top: 70px; } } /* the bar reaches the corner */
+@media (max-width: 1280px) { #ui:has(.top) .corner { top: 76px; } #ui .top ~ .card { top: 126px; max-height: calc(100vh - 190px); } } /* the bar reaches the corner */
 @media (max-width: 1140px) { #ui .top { gap: 12px; padding-inline: 10px; } #ui .top > button + button { margin-left: -4px; } #ui .top nav { gap: 9px; } #ui .top kbd { display: none; } }
 @media (max-width: 1070px) { #ui .top nav { display: none; } }
 @media (max-width: 900px) { #ui .hint { display: none; } }

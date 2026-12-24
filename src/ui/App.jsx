@@ -41,26 +41,36 @@ const HELP = {
   wheel: [['WASD', 'drives'], ['Right button', 'rotates the view'], ['Wheel', 'zooms'], ['G', 'switches to the camera'], ['C', 'chase camera'], ['M', 'hazards'], ['+ −', 'speed of time'], ['Esc', 'pauses']],
   fly: [['WASD', 'moves the camera'], ['Shift', 'goes faster'], ['G', 'back to driving'], ['Right button', 'rotates'], ['Drag', 'moves the view']],
 };
-function Help({ mission, session }) {
-  const [open, setOpen] = useState(true);
+/** Which keys are worth listing now, or null. */
+function keysFor({ mission, session }) {
   const { free } = session;
-  const set = free.active ? (free.steering ? 'drive' : 'fly') : session.driving ? (free.steering ? 'wheel' : 'fly') : { plan: 'plan', report: 'look', run: session.away && 'look' }[mission.phase];
-  if (!set) return null;
-  return (
-    <div className="help">
-      <button aria-expanded={open} aria-label="Show or hide the controls" onClick={() => setOpen(!open)}>?</button>
-      {open && HELP[set].map(([key, text]) => <span key={key}><b>{key}</b> {text}</span>)}
-    </div>
-  );
+  return free.active ? (free.steering ? 'drive' : 'fly') : session.driving ? (free.steering ? 'wheel' : 'fly') : { plan: 'plan', report: 'look', run: session.away && 'look' }[mission.phase] || null;
+}
+const Help = ({ set }) => <p className="help panel">{HELP[set].map(([key, text]) => <span key={key}><b>{key}</b> {text}</span>)}</p>;
+
+const KEY = 'mars-mission-control.controls';
+/** The list of controls: on at first, then as the player left it. */
+function useControls() {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } });
+  const toggle = () => { try { localStorage.setItem(KEY, open ? 'off' : 'on'); } catch { /* not remembered */ } setOpen(!open); };
+  return [open, toggle];
 }
 
 function App({ mission, session }) {
   useSyncExternalStore(mission.subscribe, mission.snapshot);
-  const { phase } = mission, props = { mission, session };
-  if (session.free.active) return <><SoundControl sound={session.sound} /><FreeDriving session={session} /><div className="foot"><Help {...props} /></div></>;
+  const [open, toggle] = useControls();
+  const { phase } = mission, props = { mission, session }, set = keysFor(props);
+  const help = open && set && <Help set={set} />;
+  const corner = (
+    <div className="corner">
+      <SoundControl sound={session.sound} />
+      {set && <button className={open ? 'on' : ''} aria-expanded={open} aria-label="Show or hide the controls" title="Controls" onClick={toggle}>?</button>}
+    </div>
+  );
+  if (session.free.active) return <>{corner}<FreeDriving session={session} /><div className="foot">{help}</div></>;
   return (
     <>
-      <SoundControl sound={session.sound} />
+      {corner}
       <div className="game" inert={session.paused}>
       {!['menu', 'briefing', 'night', 'idle', 'end'].includes(phase) && <TopBar {...props} />}
       {phase === 'menu' && <Menu {...props} />}
@@ -72,7 +82,7 @@ function App({ mission, session }) {
       {phase === 'run' && (session.driving ? <Wheel {...props} /> : session.away ? <OutOfSight {...props} /> : <Execution {...props} />)}
       {phase === 'report' && <Report {...props} />}
       <div className="foot">
-        <Help {...props} />
+        {help}
         {session.driving ? <Dashboard {...props} /> : (phase === 'plan' || phase === 'uplink' || phase === 'run') && <Timeline {...props} />}
       </div>
       {session.viewing !== null && <Viewer session={session} />}
