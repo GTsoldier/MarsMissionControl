@@ -83,6 +83,7 @@ if (params.get('dtm') !== '0') {
     [ortho, regionOrtho] = await Promise.all([loadImage('/data/ortho.jpg'), loadImage('/data/region-ortho.jpg')]);
     field = await loadHeightfield('/data', ortho.image);
   } catch (err) {
+    if (import.meta.env.PROD) throw err; // the public game never shows made-up ground in its place
     console.warn('HiRISE data not found, using procedural terrain', err);
     ortho = regionOrtho = null;
   }

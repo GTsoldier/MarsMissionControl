@@ -5,7 +5,7 @@ Convert a HiRISE DTM (PDS .IMG or GeoTIFF) and its orthoimage into game assets.
 Input  (data-raw/):  the DTM file, e.g. DTEEC_023524_1985_023379_1985_U01.IMG
                      optionally the matching ortho, e.g. ESP_023524_1985_RED_C_01_ORTHO.JP2
 Output (public/data/):
-    heightmap.bin   Uint16 little endian, row-major, 0..65535 mapped to minHeight..maxHeight
+    heightmap.relief  16-bit heights packed by relief.py, row-major, 0..65535 mapped to minHeight..maxHeight
     heightmap.json  { width, height, minHeight, maxHeight, metersPerPixel, source }
     ortho.jpg       grayscale orthoimage cropped to the same area (if provided)
 
@@ -23,6 +23,8 @@ import pathlib
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
+
+from relief import pack
 from rasterio.windows import Window
 
 
@@ -58,7 +60,7 @@ def main():
 
     lo, hi = float(dem.min()), float(dem.max())
     q = np.round((dem - lo) / max(hi - lo, 1e-6) * 65535).astype("<u2")
-    q.tofile(out / "heightmap.bin")
+    (out / "heightmap.relief").write_bytes(pack(q))
     meta = {
         "width": int(q.shape[1]), "height": int(q.shape[0]),
         "minHeight": lo, "maxHeight": hi, "metersPerPixel": a.res,

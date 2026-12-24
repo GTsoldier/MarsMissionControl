@@ -43,6 +43,19 @@ Free driving (live view only): G to start and drive with WASD, G again to switch
 
 Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed views; `?dtm=0` uses procedural terrain. Screenshots are in `docs/screenshots/`.
 
+## How it is made
+
+- **Three.js on WebGPU**, with WebGL2 as a fallback. Terrain, sky, storm and tracks are custom shaders written in TSL.
+- **One height function.** Drawing, physics, rocks and camera all read the same ground, so the wheels touch what you see.
+- **Terrain.** Three nested maps (1 m, 8 m and 64 m per sample) drawn in a single call by a quadtree with morphing. Heights are packed without loss to half their size (`tools/relief.py`).
+- **Physics.** Rapier moves the body; wheels, suspension, soil and rocks are solved separately at a fixed step, so the result is the same at x1 and at x600.
+- **Forecast.** A quick approximate model of the same rover and soil, limited to what the rover has seen. That gap is the game.
+- **Vision.** The rover's photos are real renders from its cameras; their depth becomes the hazard map.
+- **Storm.** A volume of dust, marched through for every pixel.
+- **Sound.** Generated in the browser with Web Audio: no audio files.
+
+`npm run build` writes the static site to `dist/` (about 33 MB to download the first time).
+
 ## Credits
 
 - Rover 3D model: NASA/JPL-Caltech (nasa3d.arc.nasa.gov)

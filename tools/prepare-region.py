@@ -3,8 +3,8 @@
 Surroundings of the 2x2 km play area: everything the camera sees beyond the 1 m heightmap.
 
 Two nested square maps, both centred on the play area (same crop centre as prepare-dtm.py), row 0 = north:
-    region.bin/json   12.3 km wide,  8 m/px   real HiRISE DTM where the strip covers it
-    far.bin/json     110.6 km wide, 64 m/px   Jezero crater, its rim and the mountain beyond it
+    region.relief/json   12.3 km wide,  8 m/px   real HiRISE DTM where the strip covers it
+    far.relief/json     110.6 km wide, 64 m/px   Jezero crater, its rim and the mountain beyond it
     region-ortho.jpg  brightness of the region map from the HiRISE orthoimage
 
 The HiRISE strip (about 8 x 21 km) is real data. Outside it, --basin gives the heights measured by CTX at 20 m
@@ -14,7 +14,7 @@ there the ground is SYNTHETIC. Without --basin everything outside the strip is s
 
 Everything is lowered by the curvature of the planet, as seen from the play area.
 
-Heights are Uint16 little endian, in the same absolute elevation as heightmap.json.
+Heights are 16-bit, packed by relief.py, in the same absolute elevation as heightmap.json.
 
 Usage:
     tools/.venv/Scripts/python tools/prepare-region.py data-raw/DTEEC_....IMG --ortho data-raw/ESP_..._ORTHO.JP2 \
@@ -30,6 +30,8 @@ import rasterio
 from PIL import Image
 from rasterio.enums import Resampling
 from rasterio.windows import Window, from_bounds
+
+from relief import pack
 
 MARS_R = 3394840.0
 # Jezero crater centre (IAU gazetteer, rounded) and mean rim radius.
@@ -177,7 +179,7 @@ def read_square(src, cx, cy, half, px, resampling, nodata_below=None, squeeze=1.
 
 def write_height(out, name, h, half, res):
     lo, hi = float(h.min()), float(h.max())
-    np.round((h - lo) / (hi - lo) * 65535).astype("<u2").tofile(out / f"{name}.bin")
+    (out / f"{name}.relief").write_bytes(pack(np.round((h - lo) / (hi - lo) * 65535)))
     meta = {"width": h.shape[1], "height": h.shape[0], "minHeight": lo, "maxHeight": hi,
             "metersPerPixel": res, "halfSize": half}
     (out / f"{name}.json").write_text(json.dumps(meta, indent=2))

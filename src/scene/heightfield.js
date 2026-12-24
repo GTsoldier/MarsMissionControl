@@ -4,6 +4,7 @@
 // heightAt is the single truth for rover, rocks, camera and (tappa 2) physics; the GPU terrain evaluates the same
 // function from the same arrays (see groundNodes.js), so nothing floats or sinks.
 import { makeLayer, smoothstep, blur } from './layers.js';
+import { loadRelief } from './relief.js';
 import { createDetailTile, DETAIL_TILE } from './detail.js';
 
 function hash2(x, y) {
@@ -163,8 +164,7 @@ function createField({ base, region, far, ortho, source, meta }) {
 
 async function fetchLayer(baseUrl, name, centred) {
   const meta = await (await fetch(`${baseUrl}/${name}.json`)).json();
-  const raw = new Uint16Array(await (await fetch(`${baseUrl}/${name}.bin`)).arrayBuffer());
-  if (raw.length !== meta.width * meta.height) throw new Error(`${name}.bin does not match ${name}.json`);
+  const raw = await loadRelief(`${baseUrl}/${name}.relief`, meta.width, meta.height);
   const { minHeight, maxHeight, metersPerPixel: res, width: n } = meta;
   const k = (maxHeight - minHeight) / 65535;
   const data = new Float32Array(raw.length);
