@@ -1,17 +1,34 @@
 # Mars Mission Control
 
-You are mission control for a rover in Jezero Crater. You plan its commands, send them, wait out the delay, and find out whether the rover made it.
+![The rover at sunset in Jezero Crater](docs/images/sunset.jpg)
 
-Real terrain from HiRISE (NASA/JPL/University of Arizona), real physics, nuclear power (MMRTG) and batteries, and the cycle of the Martian day.
+**You don't drive. You plan.** You are mission control for a rover in Jezero Crater. You plan its commands, send them, wait out the delay, and find out whether the rover made it.
+
+Real terrain from HiRISE (NASA/JPL/University of Arizona), real physics, nuclear power (MMRTG) and batteries, and the cycle of the Martian day. It all runs in the browser.
+
+The game is playable from this repository; a public link is coming soon.
+
+| | |
+| --- | --- |
+| ![Planning a sol: the route, the hazards and the battery forecast](docs/images/plan.jpg) | ![The dust storm behind the rover](docs/images/storm.jpg) |
+| ![The rover from above](docs/images/rover.jpg) | ![Wheels, suspension and tracks](docs/images/wheels.jpg) |
+
+A panorama taken by the rover during a mission:
+
+![360 degree panorama made of 30 pictures](docs/images/panorama.jpg)
 
 ## Getting started
+
+You need [Node.js](https://nodejs.org) 20.19 or later (22.12 or later on version 22).
 
 ```bash
 npm install
 npm run dev
 ```
 
-You need a browser with WebGPU (a recent Chrome, Edge or Safari); otherwise WebGL2 is used automatically.
+Then open the address shown in the terminal.
+
+Play on a computer, in a browser with WebGPU (a recent Chrome, Edge or Safari); otherwise WebGL2 is used automatically.
 
 ## The game
 
@@ -56,9 +73,19 @@ Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed
 
 `npm run build` writes the static site to `dist/` (about 33 MB to download the first time).
 
+Built with [Claude Code](https://claude.com/claude-code). The working notes, `CLAUDE.md` and `docs/`, are in Italian.
+
 ## Credits
 
 - Rover 3D model: NASA/JPL-Caltech (nasa3d.arc.nasa.gov)
 - HiRISE DTM and orthoimages: NASA/JPL-Caltech/University of Arizona
 - Crater and horizon: Mars 2020 Science Investigation CTX DEM Mosaic, USGS Astrogeology (CTX images: NASA/JPL-Caltech/MSSS)
 - Scanned rocks and soil materials: Poly Haven (CC0)
+- Draco decoder: Google (Apache License 2.0)
+
+This is an independent project. It is not affiliated with, sponsored or endorsed by NASA or JPL.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The license does not cover the rover model, the terrain data, the scanned materials and the Draco decoder:
+they belong to their authors, listed above, and keep their own terms.
