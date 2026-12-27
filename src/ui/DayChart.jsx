@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { DAY_START, DAY_END, clockText } from '../sim/sol.js';
 import { SAFE_LEVEL, level } from '../sim/systems.js';
-import { num } from './format.js';
+import { t } from '../i18n/index.js';
+import { percent } from './format.js';
 
 const x = (hour) => ((Math.min(Math.max(hour, DAY_START), DAY_END) - DAY_START) / (DAY_END - DAY_START)) * 100;
 const y = (level) => 100 - level * 78; // the top is left to the names of the orbiters
@@ -30,10 +31,10 @@ export function DayChart({ mission, away = false }) {
     setAt(DAY_START + Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * (DAY_END - DAY_START));
   };
   return (
-    <div className="day" role="img" aria-label={`Battery forecast at the end of the sol: ${num(forecast.dusk * 100)} percent`}>
+    <div className="day" role="img" aria-label={`${t('Battery forecast at the end of the sol')}: ${percent(forecast.dusk)}`}>
       <div className="plot" onPointerMove={move} onPointerLeave={() => setAt(null)}>
         {systems.passes.map((p) => (
-          <div key={p.name} className="orbiter" style={{ left: `${x(p.start)}%`, width: `${x(p.end) - x(p.start)}%` }}><span>{p.name} {clockText(p.start)}{p === last ? ' · last' : ''}</span></div>
+          <div key={p.name} className="orbiter" style={{ left: `${x(p.start)}%`, width: `${x(p.end) - x(p.start)}%` }}><span>{p.name} {clockText(p.start)}{p === last ? ` · ${t('last')}` : ''}</span></div>
         ))}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">
           <path className="limit" d={`M0 ${y(SAFE_LEVEL)}H100`} />
@@ -42,12 +43,12 @@ export function DayChart({ mission, away = false }) {
           {away && <path className="now" d={`M${x(systems.hour).toFixed(2)} 0V100`} />}
           {real && <path className="real" d={line(real)} />}
         </svg>
-        <span className="limit-name" style={{ top: `${y(SAFE_LEVEL)}%` }}>limit {num(SAFE_LEVEL * 100)}%</span>
-        <span className={`last ${tone}`} style={{ top: `${Math.max(18, y(forecast.dusk))}%` }}>{num(forecast.dusk * 100)}%</span>
+        <span className="limit-name" style={{ top: `${y(SAFE_LEVEL)}%` }}>{t('limit')} {percent(SAFE_LEVEL)}</span>
+        <span className={`last ${tone}`} style={{ top: `${Math.max(18, y(forecast.dusk))}%` }}>{percent(forecast.dusk)}</span>
         {at !== null && planned !== null && (
           <div className="cross" style={{ left: `${x(at)}%` }}>
             <div className={x(at) > 75 ? 'left' : ''}>
-              <b>{clockText(at)}</b><br />Battery {num(planned * 100)}%{happened !== null && <><br />Actual {num(happened * 100)}%</>}
+              <b>{clockText(at)}</b><br />{t('Battery')} {percent(planned)}{happened !== null && <><br />{t('Actual')} {percent(happened)}</>}
             </div>
           </div>
         )}
@@ -58,7 +59,7 @@ export function DayChart({ mission, away = false }) {
         ))}
       </div>
       <div className="hours">{HOURS.map((h) => <span key={h} style={{ left: `${x(h)}%` }}>{h}</span>)}</div>
-      <span className="name">Battery</span>
+      <span className="name">{t('Battery')}</span>
     </div>
   );
 }
@@ -66,8 +67,8 @@ export function DayChart({ mission, away = false }) {
 export function Battery({ level }) {
   const tone = level < SAFE_LEVEL ? 'bad' : level < 0.4 ? 'warn' : '';
   return (
-    <span className="battery stat" title="Battery">
-      <span className={`cell ${tone}`}><i style={{ width: `${level * 100}%` }} /></span><b className={tone}>{num(level * 100)}%</b>
+    <span className="battery stat" title={t('Battery')}>
+      <span className={`cell ${tone}`}><i style={{ width: `${level * 100}%` }} /></span><b className={tone}>{percent(level)}</b>
     </span>
   );
 }

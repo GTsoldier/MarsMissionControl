@@ -2,6 +2,7 @@
 // WASD = move, Q/E = turn, Shift = faster. A left click without dragging is reported through onClick. Everything eases
 // toward a goal state.
 import * as THREE from 'three/webgpu';
+import { keepOut } from './keepOut.js';
 
 const CLEARANCE = 0.5; // metres kept between camera and ground
 const MAX_ALTITUDE = 300;
@@ -28,6 +29,9 @@ export class ExplorerCamera {
     this.walk = true; // false: WASD belong to the rover
     this.onClick = null; // (clientX, clientY)
     this.onTake = null; // the user has just touched the camera
+    this.obstacle = null; // () => the rover the camera must not enter, or null
+    this.staged = true; // placed by set(): film shots may go as close as they like
+    this.kept = 0; // 0..1, how much the obstacle counts: it comes in gently after a film shot
     this.bind();
     this.apply();
   }
@@ -44,6 +48,7 @@ export class ExplorerCamera {
 
   /** Smooth flight to a state (seconds). */
   flyTo(state, duration = 2.8) {
+    this.staged = false;
     const from = { ...this.now };
     const to = { ...state };
     to.yaw = from.yaw + ((((to.yaw - from.yaw + Math.PI) % TAU) + TAU) % TAU) - Math.PI; // shortest way round
@@ -67,7 +72,7 @@ export class ExplorerCamera {
   }
 
   /** Chase from wherever the camera is, without flying behind the target. */
-  followFromHere(read) { this.chase = { read, last: read() }; }
+  followFromHere(read) { this.staged = false; this.chase = { read, last: read() }; }
 
   trackTarget() {
     const t = this.chase.read(), { last } = this.chase;
@@ -81,6 +86,8 @@ export class ExplorerCamera {
   /** Jump without easing (benchmarks, debug). */
   set(state) {
     this.flight = null;
+    this.staged = true;
+    this.kept = 0;
     Object.assign(this.goal, state);
     this.now = { ...this.goal };
     this.apply();
@@ -142,6 +149,7 @@ export class ExplorerCamera {
   /** The user interrupts a flight: continue from where the camera is. */
   take() {
     this.moved = true;
+    this.staged = false;
     this.onTake?.();
     if (this.flight) { this.flight = null; this.goal = { ...this.now }; }
   }
@@ -157,6 +165,7 @@ export class ExplorerCamera {
     dt = Math.min(dt, 0.1);
     const { now, goal, keys } = this;
     if (this.chase) this.trackTarget();
+    if (!this.staged) this.kept = Math.min(1, this.kept + dt / 0.4);
     if (this.flight) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / f.duration);
@@ -194,11 +203,18 @@ export class ExplorerCamera {
     // Never through the ground (nor its surroundings within the near plane), never above the ceiling.
     let floor = ground;
     for (const [dx, dz] of [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) floor = Math.max(floor, field.heightAt(x + dx, z + dz));
-    const y = clamp(focusY + Math.sin(now.pitch) * now.dist, floor + CLEARANCE, ground + MAX_ALTITUDE);
+    let y = clamp(focusY + Math.sin(now.pitch) * now.dist, floor + CLEARANCE, ground + MAX_ALTITUDE);
     camera.position.set(x, y, z);
     camera.lookAt(now.x, focusY, now.z);
+    // Nor through the rover: moved aside, still looking the same way.
+    const rover = this.kept ? this.obstacle?.() : null;
+    let gap = Infinity;
+    if (rover && camera.position.distanceTo(rover.position) < 8) {
+      gap = keepOut(camera.position, rover, this.kept);
+      y = camera.position.y = Math.max(camera.position.y, field.heightAt(camera.position.x, camera.position.z) + CLEARANCE);
+    }
     // Near plane grows with altitude to keep depth precision for the far crater rim.
-    const near = clamp((y - floor) * 0.12, 0.1, 8);
+    const near = clamp(Math.min((y - floor) * 0.12, gap * 0.4), 0.1, 8);
     if (Math.abs(near - camera.near) > camera.near * 0.02) {
       camera.near = near;
       camera.updateProjectionMatrix();

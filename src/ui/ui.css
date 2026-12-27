@@ -55,6 +55,12 @@
 #ui .sound { position: relative; pointer-events: auto; }
 #ui .corner button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; background: var(--panel); border-color: var(--line); border-radius: 50%; backdrop-filter: var(--blur); }
 #ui .corner button.on { color: var(--accent); border-color: var(--edge); }
+#ui .language { left: auto; right: 16px; }
+#ui .language.over { z-index: 7; }
+#ui .language > button { display: flex; align-items: center; gap: 7px; width: auto; padding: 0 14px 0 12px; border-radius: 999px; }
+#ui .languages { position: absolute; top: 46px; right: 0; display: grid; gap: 2px; min-width: 132px; padding: 6px; background: var(--solid); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); pointer-events: auto; }
+#ui .corner .languages button { display: block; width: 100%; height: 34px; padding: 0 14px; text-align: left; background: none; border-color: transparent; border-radius: 999px; backdrop-filter: none; }
+#ui .corner .languages button:hover { background: var(--fill); } #ui .corner .languages button.on { background: var(--tint); font-weight: 600; }
 #ui .sound label { position: absolute; top: 40px; left: 0; padding-top: 6px; opacity: 0; pointer-events: none; transition: opacity .15s; }
 #ui .sound:hover label, #ui .sound:focus-within label { opacity: 1; pointer-events: auto; }
 #ui .sound input { display: block; width: 122px; height: 34px; margin: 0; padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; accent-color: var(--accent); cursor: pointer; }
@@ -87,6 +93,7 @@
 #ui .swatch.planned { background: var(--accent); } #ui .swatch.driven { background: var(--real); margin-left: 8px; }
 
 #ui .forecast, #ui .run { position: absolute; right: 16px; top: 76px; width: 276px; padding: 17px 19px; display: grid; gap: 10px; }
+#ui .forecast { max-height: calc(100vh - 425px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--fill-up) transparent; } /* above the plan */
 #ui .verdict { font-weight: 600; }
 
 #ui .signal { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); width: min(430px, 90vw); padding: 22px 26px; display: grid; gap: 12px; text-align: center; }
@@ -167,7 +174,7 @@
 #ui .menu::before { content: ''; position: fixed; inset: -100vh -30vw -100vh -20vw; z-index: -1; background: linear-gradient(90deg, #0b0706d9, #0b070600 85%); pointer-events: none; }
 #ui .menu header { display: grid; gap: 8px; }
 #ui .menu h1 { font-size: clamp(34px, 4.2vw, 52px); line-height: 1.02; letter-spacing: -.02em; }
-#ui .menu header p { font-size: 15.5px; max-width: 36ch; }
+#ui .menu header p { font-size: 15.5px; max-width: 46ch; }
 #ui .menu nav { display: grid; gap: 8px; }
 #ui .menu nav button { display: grid; grid-template: auto auto / 34px 1fr auto; gap: 1px 14px; align-items: center; text-align: left; padding: 12px 18px 12px 14px; border-radius: var(--r); border-color: var(--line); background: var(--panel); backdrop-filter: var(--blur); white-space: normal; }
 #ui .menu nav button:hover { border-color: var(--edge); background: var(--solid); }
@@ -205,8 +212,13 @@
 
 #ui .track, #ui .clip, #ui .callout, #ui .roll button { border-radius: var(--rm); }
 
-@media (max-width: 1280px) { #ui:has(.top) .corner { top: 76px; } #ui .top ~ .card { top: 126px; max-height: calc(100vh - 190px); } } /* the bar reaches the corner */
-@media (max-width: 1140px) { #ui .top { gap: 12px; padding-inline: 10px; } #ui .top > button + button { margin-left: -4px; } #ui .top nav { gap: 9px; } #ui .top kbd { display: none; } }
-@media (max-width: 1070px) { #ui .top nav { display: none; } }
+/* The bar grows with the language: these widths hold for the longest one, Spanish. */
+@media (max-width: 1500px) { #ui .top { gap: 12px; padding-inline: 14px 8px; } #ui .top > button + button { margin-left: -4px; } #ui .top nav { gap: 9px; } #ui .top kbd { display: none; } }
+@media (max-width: 1370px) { #ui .top > button { padding-inline: 10px; } }
+@media (max-width: 1360px) { /* the bar reaches the corners */
+  #ui:has(.top) .corner { top: 76px; } #ui .top ~ .card { top: 126px; max-height: calc(100vh - 190px); }
+  #ui .top ~ .forecast, #ui .top ~ .run { top: 126px; } #ui .top ~ .forecast { max-height: calc(100vh - 475px); }
+}
+@media (max-width: 1200px) { #ui .top nav { display: none; } }
 @media (max-width: 900px) { #ui .hint { display: none; } }
 @media (max-height: 780px) { #ui .menu { gap: 12px; } #ui .menu nav button { padding-block: 8px; } #ui .menu h1 { font-size: 34px; } }

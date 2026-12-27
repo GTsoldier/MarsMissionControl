@@ -1,10 +1,12 @@
 // The page shown while the world loads (markup and style in index.html, to be there from the first moment).
+import { t } from '../i18n/index.js';
+
 const page = document.getElementById('loading');
 
 export function loading(part, text) {
   if (!page) return;
   page.querySelector('i').style.transform = `scaleX(${part})`;
-  page.querySelector('span').textContent = text;
+  page.querySelector('span').textContent = t(text);
 }
 
 /** Whatever stops the game before it starts is said in words, instead of a bar that never ends. */
@@ -14,8 +16,8 @@ function failed(event) {
   const gpu = !navigator.gpu && !document.createElement('canvas').getContext('webgl2');
   page.querySelector('div').hidden = true;
   page.querySelector('span').textContent = gpu
-    ? 'This browser cannot draw the scene. Try a recent Chrome, Edge or Safari on a computer.'
-    : 'Contact lost while loading. Check your connection and reload the page.';
+    ? t('This browser cannot draw the scene. Try a recent Chrome, Edge or Safari on a computer.')
+    : t('Contact lost while loading. Check your connection and reload the page.');
 }
 window.addEventListener('error', failed);
 window.addEventListener('unhandledrejection', failed);

@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Fn, cameraPosition, modelWorldMatrix, cameraProjectionMatrix, cameraViewMatrix, positionLocal, normalView, positionView, vec4, mrt, uniform, color, abs } from 'three/tsl';
+import { onLanguage, t } from '../i18n/index.js';
 import { createGroundRibbon } from './groundRibbon.js';
 
 // More saturated than the interface palette: the film tone mapping washes bright colours out, these land on it.
@@ -122,6 +123,7 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
   }
 
   let version = -1, phase = null, trip = 0, clock = 0;
+  onLanguage(() => { version = -1; }); // the labels are written again
   const up = new THREE.Vector3(), forward = new THREE.Vector3(), left = new THREE.Vector3(), basis = new THREE.Matrix4();
   function poseGhost(p) {
     // Axes from the slopes ahead and to the left.
@@ -143,7 +145,7 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
     const way = mission.phase === 'plan' && mission.suggestion;
     if (way) suggested.userData.set(alongGround([way.from, ...way.points]), (x, z) => field.heightAt(x, z)); else suggested.visible = false;
     for (const m of markers) { m.root.visible = false; m.label.hidden = true; }
-    place(marker(0, goalLook, 3.4), goal.x, goal.z, 'Target', 'goal');
+    place(marker(0, goalLook, 3.4), goal.x, goal.z, t('Target'), 'goal');
     // Where the forecast sees trouble.
     const spot = planning && (forecast.problem ?? forecast.rock);
     if (spot) place(marker(1, forecast.problem ? badLook : goalLook, 2.6), spot.x, spot.z, '!', forecast.problem ? 'bad' : 'goal');
@@ -174,7 +176,7 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
     if (ghost.mesh.visible && away) {
       const p = expected(mission);
       poseGhost(p);
-      place(marker(mission.commands.length + 2, strong, 2.4), p.x, p.z, 'Expected here', 'waypoint on');
+      place(marker(mission.commands.length + 2, strong, 2.4), p.x, p.z, t('Expected here'), 'waypoint on');
     } else if (ghost.mesh.visible) {
       trip = Math.min(1, trip + dt / GHOST_TRIP);
       const i = mission.commands.findIndex((c) => c.id === mission.selected);
@@ -182,7 +184,7 @@ export function createPlanOverlay({ field, rover, mission, camera, dom }) {
       poseGhost(path[Math.min(last, Math.round(trip * (path.length - 1)))]);
     }
 
-    if (mission.manual && phase === 'run') markers[0].label.textContent = `Target · ${Math.round(mission.goalDistance)} m`;
+    if (mission.manual && phase === 'run') markers[0].label.textContent = `${t('Target')} · ${Math.round(mission.goalDistance)} m`;
 
     const w = dom.clientWidth, h = dom.clientHeight;
     for (const m of markers) {

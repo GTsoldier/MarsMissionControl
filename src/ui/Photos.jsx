@@ -1,9 +1,10 @@
 // The pictures of the rover, browsed like a film roll: thumbnails in the report, and the viewer.
 import { useEffect, useRef } from 'react';
 import { clockText } from '../sim/sol.js';
+import { t } from '../i18n/index.js';
 import { PHOTO_NAMES } from './format.js';
 
-export const photoName = ({ kind, shot }) => (kind === 'hazcam' ? `Hazcam, ${shot?.side === 'rear' ? 'rear' : 'front'}` : PHOTO_NAMES[kind]);
+export const photoName = ({ kind, shot }) => (kind === 'hazcam' ? t(shot?.side === 'rear' ? 'Hazcam, rear' : 'Hazcam, front') : t(PHOTO_NAMES[kind]));
 
 export function FilmRoll({ photos, session }) {
   const { album } = session.mission;
@@ -45,15 +46,15 @@ export function Viewer({ session }) {
   };
   const slide = (e) => { if (drag.current !== null) { moved.current += Math.abs(drag.current - e.clientX); frame.current.scrollLeft += drag.current - e.clientX; drag.current = e.clientX; } };
   return (
-    <section className="viewer" role="dialog" aria-label="Rover photos" onClick={(e) => { if (e.target === e.currentTarget || e.target.tagName === 'HEADER') session.view(null); }}>
+    <section className="viewer" role="dialog" aria-label={t('Rover photos')} onClick={(e) => { if (e.target === e.currentTarget || e.target.tagName === 'HEADER') session.view(null); }}>
       <header>
         <strong>{photoName(photo)}</strong>
         <span className="caption">Sol {photo.sol} · {clockText(photo.hour)}</span>
         <span className="gap" />
-        <span className="caption">{at + 1} of {album.length}</span>
-        <button disabled={at === 0} onClick={() => session.view(at - 1)} aria-label="Previous photo">←</button>
-        <button disabled={at === album.length - 1} onClick={() => session.view(at + 1)} aria-label="Next photo">→</button>
-        <button onClick={() => session.view(null)}>Close <kbd>Esc</kbd></button>
+        <span className="caption">{t('{n} of {total}', { n: at + 1, total: album.length })}</span>
+        <button disabled={at === 0} onClick={() => session.view(at - 1)} aria-label={t('Previous photo')}>←</button>
+        <button disabled={at === album.length - 1} onClick={() => session.view(at + 1)} aria-label={t('Next photo')}>→</button>
+        <button onClick={() => session.view(null)}>{t('Close')} <kbd>Esc</kbd></button>
       </header>
       <div
         className="frame" ref={frame}

@@ -1,8 +1,14 @@
-// Numbers, names of the commands, and the wording of what can go wrong. The interface is in American English.
+// Numbers, names of the commands, and the wording of what can go wrong. The texts here are in American English, and are
+// translated where they are shown (src/i18n/).
+import { decimal, percentSign, t } from '../i18n/index.js';
+
 export const num = (v, digits = 0) => {
-  const s = Math.abs(v).toFixed(digits);
+  const s = decimal(Math.abs(v).toFixed(digits));
   return v < 0 && /[1-9]/.test(s) ? `−${s}` : s;
 };
+/** From a fraction: 0.25 is 25%. */
+export const percent = (v) => `${num(v * 100)}${percentSign()}`;
+export const capital = (s) => s[0].toUpperCase() + s.slice(1);
 export const meters = (v) => `${num(v, v < 10 ? 1 : 0)}\u00a0m`;
 export const degrees = (rad) => `${num((Math.abs(rad) * 180) / Math.PI)}°`;
 /** Rover time: "1 h 05 min", "12 min". */
@@ -16,9 +22,9 @@ export const countdown = (seconds) => {
 };
 
 export const MODES = {
-  blind: { name: 'Blind', hint: 'Fast. It does not look where it is going: it hits rocks, wears down the wheels, and falls short on sand.' },
-  visual: { name: 'Visual', hint: 'Half the speed. It corrects for slip and stops before tall rocks and slopes that are too steep.' },
-  auto: { name: 'Autonomous', hint: 'The slowest. It follows the hazard map and steers around what it meets, but it may stop.' },
+  blind: { name: 'Blind', drive: 'Blind drive', hint: 'Fast. It does not look where it is going: it hits rocks, wears down the wheels, and falls short on sand.' },
+  visual: { name: 'Visual', drive: 'Visual drive', hint: 'Half the speed. It corrects for slip and stops before tall rocks and slopes that are too steep.' },
+  auto: { name: 'Autonomous', drive: 'Autonomous drive', hint: 'The slowest. It follows the hazard map and steers around what it meets, but it may stop.' },
 };
 
 export const PHOTO_NAMES = { navcam: 'Navcam photo', panorama: 'Panorama', hazcam: 'Hazcam', sample: 'Sample data' };
@@ -71,19 +77,19 @@ export const FORECAST_PROBLEMS = {
   time: 'It will not finish by 17:00', power: 'Battery empty before the end', blocked: 'No way through found', rolled: 'It may roll over',
 };
 export const commandName = (c) => {
-  if (c.type === 'drive') return `${MODES[c.mode].name} drive`;
-  if (c.type === 'turn') return `Turn ${degrees(c.angle)} ${c.angle > 0 ? 'left' : 'right'}`;
-  if (c.type === 'photo') return PHOTO_NAMES[c.kind];
-  if (c.type === 'relay') return 'Send data';
-  if (c.type === 'sample') return 'Sample';
-  return `Wait ${hours(c.minutes * 60)}`;
+  if (c.type === 'drive') return t(MODES[c.mode].drive);
+  if (c.type === 'turn') return t(c.angle > 0 ? 'Turn {angle} left' : 'Turn {angle} right', { angle: degrees(c.angle) });
+  if (c.type === 'photo') return t(PHOTO_NAMES[c.kind]);
+  if (c.type === 'relay') return t('Send data');
+  if (c.type === 'sample') return t('Sample');
+  return t('Wait {time}', { time: hours(c.minutes * 60) });
 };
 /** The commands as they are read out before they leave: distances, and bearings clockwise from north. */
 export const orders = ({ commands, forecast: { path } }) => commands.map((c, i) => {
-  if (c.type === 'relay') return 'Send data on the next orbiter pass';
-  if (c.type === 'sample') return 'Drill the rock and collect a sample';
+  if (c.type === 'relay') return t('Send data on the next orbiter pass');
+  if (c.type === 'sample') return t('Drill the rock and collect a sample');
   if (c.type !== 'drive') return commandName(c);
   const before = commands.findLast((k, j) => j < i && k.type === 'drive') ?? path[0], dx = c.x - before.x, dz = c.z - before.z; // north is -z
   const bearing = Math.round((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
-  return `${commandName(c)}, ${meters(Math.hypot(dx, dz))}, bearing ${String(bearing).padStart(3, '0')}°`;
+  return `${commandName(c)}, ${meters(Math.hypot(dx, dz))}, ${t('bearing {angle}', { angle: `${String(bearing).padStart(3, '0')}°` })}`;
 });

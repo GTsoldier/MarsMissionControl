@@ -52,17 +52,19 @@ export class Session {
 
   key(e) {
     const { mission, free } = this;
-    if (e.code !== 'KeyN' && document.querySelector('#ui [role=dialog]')) return; // a page over the game: its keys are not for the rover
-    if (e.code === 'KeyG') { if (free.active || free.engaged) this.steer(!free.steering); else this.startFree(); }
-    else if (e.code === 'Escape') { if (free.active) this.endFree(); else if (mission.moving) mission.startMoving(); else this.pause(true); }
-    else if (e.code === 'KeyC') this.toggleCamera();
-    else if (e.code === 'KeyR' && free.active) free.recover();
-    else if (e.code === 'KeyH') this.overview();
-    else if (e.code === 'KeyM') this.toggleHazards();
-    else if (e.code === 'KeyN') this.sound?.toggle();
+    // By letter, not by position: M is elsewhere on a French keyboard, and the list of controls shows the letter.
+    const code = /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code;
+    if (code !== 'KeyN' && document.querySelector('#ui [role=dialog]')) return; // a page over the game: its keys are not for the rover
+    if (code === 'KeyG') { if (free.active || free.engaged) this.steer(!free.steering); else this.startFree(); }
+    else if (code === 'Escape') { if (free.active) this.endFree(); else if (mission.moving) mission.startMoving(); else this.pause(true); }
+    else if (code === 'KeyC') this.toggleCamera();
+    else if (code === 'KeyR' && free.active) free.recover();
+    else if (code === 'KeyH') this.overview();
+    else if (code === 'KeyM') this.toggleHazards();
+    else if (code === 'KeyN') this.sound?.toggle();
     else if (e.key === '+' || e.key === '=') this.changeTime(1);
     else if (e.key === '-') this.changeTime(-1);
-    else if ((e.code === 'Delete' || e.code === 'Backspace') && mission.selected && !free.active) mission.remove(mission.selected);
+    else if ((code === 'Delete' || code === 'Backspace') && mission.selected && !free.active) mission.remove(mission.selected);
   }
 
   /** From the menu only: a mission is played in one way from start to end. */

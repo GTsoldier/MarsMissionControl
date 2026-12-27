@@ -70,6 +70,7 @@ Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed
 - **Vision.** The rover's photos are real renders from its cameras; their depth becomes the hazard map.
 - **Storm.** A volume of dust, marched through for every pixel.
 - **Sound.** Generated in the browser with Web Audio: no audio files.
+- **Languages.** English, Spanish, Italian, German and French, from the button in the top right corner.
 
 `npm run build` writes the static site to `dist/` (about 33 MB to download the first time).
 

@@ -172,6 +172,7 @@ const mission = new Mission({ sim, rocks, knowledge, forecaster, clock, route, p
 const session = new Session({ mission, sim, clock, explorer, field });
 const overlay = createPlanOverlay({ field, rover, mission, camera, dom: renderer.domElement });
 scene.add(overlay.group);
+explorer.obstacle = () => (session.away ? null : rover); // out of sight there is nothing to bump into
 explorer.onClick = (x, y) => {
   if (session.free.active || mission.phase !== 'plan') return;
   const at = pickGround(camera, renderer.domElement, field, x, y);

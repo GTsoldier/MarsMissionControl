@@ -2,6 +2,7 @@
 // real raw images (docs/GAME-DESIGN.md, "Le foto del rover"): Navcam and Hazcam in black and white, Hazcam with its
 // fisheye, Mastcam-Z as a colour mosaic with visible seams. Each tile also gives a depth picture, which feeds the hazard
 // map (sim/scan.js).
+import { say, t } from '../i18n/index.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, uv, vec2, vec3, vec4, float, texture, renderOutput, perspectiveDepthToViewZ, sin, cos, tan, atan, dot, mix, smoothstep, length, max, min,
@@ -174,7 +175,7 @@ export function createRoverCameras({ renderer, scene, rover, sim, field, rocks, 
     context.font = "400 17px 'IBM Plex Mono', monospace";
     context.fillStyle = '#d8d2c8';
     context.textAlign = 'center';
-    context.fillText(`SOL ${String(info.sol).padStart(4, '0')}   ${clockText(info.hour)} LMST   ${info.label}   ·   Mars Mission Control, simulation`, width / 2, height + 23);
+    context.fillText(`SOL ${String(info.sol).padStart(4, '0')}   ${clockText(info.hour)} LMST   ${t(info.label)}   ·   Mars Mission Control, ${t('simulation')}`, width / 2, height + 23);
     const { position: p } = sim.state, scan = new Scan(p.x, p.z, reach), here = { x: p.x, z: p.z, radius: BODY_RADIUS };
     const shot = { id: ++serial, kind, width, height: height + STAMP, ...info, pending: tiles.length, url: null, scan: null };
     const work = [];
@@ -235,7 +236,7 @@ export function createRoverCameras({ renderer, scene, rover, sim, field, rocks, 
         eye: at, direction, up: new THREE.Vector3(0, 1, 0).transformDirection(rover.matrixWorld), render: HAZCAM.render, fov: HAZCAM.fov, size: HAZCAM.size,
         span: [HAZCAM.half[0] * 2, HAZCAM.half[1] * 2], pitch: 0, fisheye: true, mono: true, gain: 1.05, tint: [1, 1, 1], exposure: exposure(), near: 0.08, seed: turn, x: 0, y: 0,
       };
-      return begin('hazcam', ...HAZCAM.size, [tile], HAZCAM.reach, { ...info, side, label: side === 'front' ? 'FRONT HAZCAM' : 'REAR HAZCAM', span: HAZCAM.half[0] * 2 });
+      return begin('hazcam', ...HAZCAM.size, [tile], HAZCAM.reach, { ...info, side, label: side === 'front' ? say('FRONT HAZCAM') : say('REAR HAZCAM'), span: HAZCAM.half[0] * 2 });
     });
   }
 
