@@ -6,7 +6,7 @@
 
 Real terrain from HiRISE (NASA/JPL/University of Arizona), real physics, nuclear power (MMRTG) and batteries, and the cycle of the Martian day. It all runs in the browser.
 
-The game is playable from this repository; a public link is coming soon.
+**[Play it in your browser](https://mars-mission-control-two.vercel.app)**, on a computer. Nothing to install.
 
 | | |
 | --- | --- |
@@ -19,7 +19,7 @@ A panorama taken by the rover during a mission:
 
 ## Getting started
 
-You need [Node.js](https://nodejs.org) 20.19 or later (22.12 or later on version 22).
+To run it on your own computer you need [Node.js](https://nodejs.org) 20.19 or later (22.12 or later on version 22).
 
 ```bash
 npm install
