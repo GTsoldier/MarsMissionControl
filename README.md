@@ -74,7 +74,7 @@ Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed
 
 `npm run build` writes the static site to `dist/` (about 33 MB to download the first time).
 
-Built with [Claude Code](https://claude.com/claude-code). The working notes, `CLAUDE.md` and `docs/`, are in Italian.
+Built with [Claude Code](https://claude.com/claude-code).
 
 ## Credits
 

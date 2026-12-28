@@ -5,3 +5,8 @@ data-raw/*
 .DS_Store
 tools/.venv/
 shots/
+
+# Working notes, kept on the computer only
+/CLAUDE.md
+/PRIMO-PROMPT.md
+/docs/*.md
