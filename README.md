@@ -58,7 +58,7 @@ Esc pauses the mission and leads back to the main menu.
 At the wheel: WASD drives the rover, G switches between rover and camera, C is the chase camera, M shows the hazards on the ground.
 Free driving (live view only): G to start and drive with WASD, G again to switch to the camera, R sets the rover upright, Esc goes back to the mission.
 
-Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed views; `?dtm=0` uses procedural terrain. Screenshots are in `docs/screenshots/`.
+Development: `?shot=hero`, `?shot=dusk`, `?shot=day` and `?shot=orbit` are fixed views; `?dtm=0` uses procedural terrain.
 
 ## How it is made
 
